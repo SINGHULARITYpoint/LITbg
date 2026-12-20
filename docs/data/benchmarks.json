@@ -1,0 +1,42 @@
+{
+  "machine": "Ryzen 9 7940HX, RTX 4070 Laptop GPU (+ Radeon 610M), Windows 11 build 26300, one 3840x2160 and one 2560x1440 screen",
+  "metric": "private working set in MB (Task Manager's Memory column), sampled once a second; CPU as % of the whole machine",
+  "comparison": {
+    "title": "Same 4K30 H.264 clip on both screens",
+    "source": "docs/PHASE1-RESULTS.md (Lively and frame-rust measured once each, 45 s)",
+    "rows": [
+      { "name": "LITbg", "avg": 14.2, "peak": 131, "cpu": 0.16, "highlight": true },
+      { "name": "Lively Wallpaper 2026.2.8", "avg": 243, "peak": 328, "cpu": 0.22 },
+      { "name": "frame-rust 2.3.1", "avg": 323, "avg_range": [314, 332], "peak": 397, "peak_range": [388, 406], "cpu_range": [0.05, 0.13] }
+    ]
+  },
+  "e2e": {
+    "title": "LITbg on nine different 4K videos, both screens, 30 s each",
+    "source": "docs/BENCH-E2E.md",
+    "rows": [
+      { "name": "Cars: Audi RS6 (H.264, 60 fps)", "avg": 16.0, "peak": 42.4, "cpu": 0.30 },
+      { "name": "Cars: Toyota Supra (H.264, 30 fps, 16 Mb/s)", "avg": 24.5, "peak": 167.2, "cpu": 0.11 },
+      { "name": "Cars: Midnight Inferno Lamborghini (H.264, 102 s)", "avg": 9.6, "peak": 11.2, "cpu": 0.02 },
+      { "name": "Marvel-DC: Batman Rain (HEVC, 60 fps)", "avg": 11.9, "peak": 27.0, "cpu": 0.15 },
+      { "name": "Marvel-DC: Spider-Man Black Logo (H.264, 30 fps)", "avg": 9.7, "peak": 23.2, "cpu": 0.18 },
+      { "name": "Marvel-DC: Batman in Night City (H.264, 60 fps)", "avg": 10.4, "peak": 20.8, "cpu": 0.02 },
+      { "name": "PS5: Hunt Showdown (H.264, 20 Mb/s)", "avg": 18.8, "peak": 32.0, "cpu": 0.17 },
+      { "name": "PS5: GTA VI Vice City (H.264, 78 s)", "avg": 16.3, "peak": 34.9, "cpu": 0.10 },
+      { "name": "PS5: The Last of Us (H.264, 60 fps)", "avg": 15.5, "peak": 19.3, "cpu": 0.02 },
+      { "name": "Two different videos, one per screen", "avg": 19.5, "peak": 43.9, "cpu": 0.44 }
+    ],
+    "budget": 50
+  },
+  "states": {
+    "title": "What LITbg costs at each moment (two videos, two screens)",
+    "source": "docs/BENCH-E2E.md",
+    "rows": [
+      { "name": "Playing, app closed", "engine": 22.3, "app": 0 },
+      { "name": "Playing, app open", "engine": 20.0, "app": 79.9 },
+      { "name": "Paused", "engine": 3.4, "app": 0 },
+      { "name": "Paused 20 s, memory released", "engine": 1.9, "app": 0 },
+      { "name": "Nothing assigned", "engine": 1.6, "app": 0 }
+    ],
+    "lively": { "name": "Lively Wallpaper, playing", "total": 243 }
+  }
+}

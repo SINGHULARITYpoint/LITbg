@@ -17,6 +17,7 @@ First public version, planned as 0.1.0.
 - Import of video wallpapers and the screen layout from Lively Wallpaper, including preview images.
 - Tray icon, start with Windows, recovery after Explorer restarts and display changes.
 - End-to-end benchmark `bench/e2e.ps1`; results in `docs/BENCH-E2E.md`.
+- Benchmark charts (LITbg vs Lively vs frame-rust, nine 4K videos, per-state cost) in `docs/BENCHMARKS.md`; `bench/make-charts.ps1` redraws them from `docs/data/benchmarks.json`.
 
 ### Changed
 - Renamed from the working title "newBG" to LITbg. Settings in `%APPDATA%\newBG` and the old startup entry are carried over.

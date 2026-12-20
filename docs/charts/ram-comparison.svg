@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 328" width="1000" height="328" role="img" aria-labelledby="t d" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">
+<title id="t">RAM to play 4K video on two screens</title><desc id="d">Bar chart: LITbg uses 14 MB, Lively Wallpaper 243 MB and frame-rust about 323 MB.</desc>
+<rect width="1000" height="328" rx="16" fill="#14102e"/>
+<rect x="1" y="1" width="998" height="326" rx="15" fill="none" stroke="#322c63" stroke-width="2"/>
+<text x="32" y="46" fill="#f1eefc" font-size="22" font-weight="700">RAM to play 4K video on two screens</text>
+<text x="32" y="70" fill="#a39fc4" font-size="14">Private working set, lower is better. Same 4K30 H.264 clip on a 4K and a 1440p screen. White tick = peak.</text>
+<line x1="222" y1="90" x2="222" y2="254" stroke="#322c63" stroke-width="1"/>
+<text x="222" y="276" fill="#a39fc4" font-size="12" text-anchor="middle">0 MB</text>
+<line x1="347.6" y1="90" x2="347.6" y2="254" stroke="#322c63" stroke-width="1"/>
+<text x="347.6" y="276" fill="#a39fc4" font-size="12" text-anchor="middle">90 MB</text>
+<line x1="473.2" y1="90" x2="473.2" y2="254" stroke="#322c63" stroke-width="1"/>
+<text x="473.2" y="276" fill="#a39fc4" font-size="12" text-anchor="middle">180 MB</text>
+<line x1="598.8" y1="90" x2="598.8" y2="254" stroke="#322c63" stroke-width="1"/>
+<text x="598.8" y="276" fill="#a39fc4" font-size="12" text-anchor="middle">270 MB</text>
+<line x1="724.4" y1="90" x2="724.4" y2="254" stroke="#322c63" stroke-width="1"/>
+<text x="724.4" y="276" fill="#a39fc4" font-size="12" text-anchor="middle">360 MB</text>
+<line x1="850" y1="90" x2="850" y2="254" stroke="#322c63" stroke-width="1"/>
+<text x="850" y="276" fill="#a39fc4" font-size="12" text-anchor="middle">450 MB</text>
+<text x="208" y="126" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">LITbg</text>
+<text x="208" y="143" fill="#a39fc4" font-size="11" text-anchor="end">peak 131 MB, CPU 0.16%</text>
+<rect x="222" y="112" width="19.82" height="26" rx="5" fill="#e8571b"/>
+<line x1="404.82" y1="110" x2="404.82" y2="140" stroke="#f1eefc" stroke-width="3" stroke-linecap="round"/>
+<text x="416.82" y="131" fill="#f1eefc" font-size="14" font-weight="700">14.2 MB</text>
+<text x="208" y="176" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Lively Wallpaper</text>
+<text x="208" y="193" fill="#a39fc4" font-size="11" text-anchor="end">peak 328 MB, CPU 0.22%</text>
+<rect x="222" y="162" width="339.12" height="26" rx="5" fill="#8a85b8"/>
+<line x1="679.74" y1="160" x2="679.74" y2="190" stroke="#f1eefc" stroke-width="3" stroke-linecap="round"/>
+<text x="691.74" y="181" fill="#f1eefc" font-size="14" font-weight="700">243 MB  (17x more)</text>
+<text x="208" y="226" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">frame-rust</text>
+<text x="208" y="243" fill="#a39fc4" font-size="11" text-anchor="end">peak 388-406 MB, CPU 0.05-0.13%</text>
+<rect x="222" y="212" width="450.76" height="26" rx="5" fill="#5f5a96"/>
+<line x1="776.04" y1="210" x2="776.04" y2="240" stroke="#f1eefc" stroke-width="3" stroke-linecap="round"/>
+<text x="788.04" y="231" fill="#f1eefc" font-size="14" font-weight="700">314-332 MB  (23x more)</text>
+<text x="32" y="310" fill="#a39fc4" font-size="12">Machine: Ryzen 9 7940HX, RTX 4070 Laptop, Windows 11. Each program measured once for 45 s. See docs/BENCHMARKS.md.</text>
+</svg>
+

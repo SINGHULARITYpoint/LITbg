@@ -121,6 +121,25 @@ Start with Windows is a checkbox in the app (or `litbg-engine --autostart on`).
 
 ## How fast
 
+<p align="center">
+  <img src="docs/charts/ram-comparison.svg" alt="RAM to play 4K video on two screens: LITbg 14.2 MB, Lively Wallpaper 243 MB, frame-rust 314 to 332 MB" width="100%">
+</p>
+
+LITbg uses about **17 times less RAM than Lively Wallpaper** and **23 times less than frame-rust** on the same 4K clip, with
+the same frame rate and similar CPU. Why: one small native process, GPU decoding with no copy through system RAM, a video-only
+decoder, and a memory trim for what the GPU driver leaves behind. The full explanation, the limits of the comparison and
+every chart are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+<p align="center">
+  <img src="docs/charts/ram-by-video.svg" alt="LITbg average RAM across nine real 4K wallpapers, all under the 50 MB budget" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/charts/ram-by-state.svg" alt="LITbg RAM when playing, with the app open, paused and released, against Lively at 243 MB" width="100%">
+</p>
+
+The numbers behind the charts:
+
 Measured with [`bench/e2e.ps1`](bench/e2e.ps1) on a Ryzen 9 7940HX, RTX 4070 Laptop GPU, one 4K and one 1440p screen,
 Windows 11. Nine real 4K wallpapers (H.264 and HEVC, 30 and 60 fps, 7 to 20 Mb/s), 30 seconds each, with "pause when covered"
 switched off so the engine decodes the whole time. Memory is private working set, the number in Task Manager's Memory column.

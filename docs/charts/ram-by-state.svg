@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 478" width="1000" height="478" role="img" aria-labelledby="t d" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">
+<title id="t">What LITbg costs at each moment</title><desc id="d">Bar chart: LITbg engine 22 MB playing, about 100 MB with the app window open, 3 MB paused, 2 MB when memory is released, against Lively at 243 MB.</desc>
+<rect width="1000" height="478" rx="16" fill="#14102e"/>
+<rect x="1" y="1" width="998" height="476" rx="15" fill="none" stroke="#322c63" stroke-width="2"/>
+<text x="32" y="46" fill="#f1eefc" font-size="22" font-weight="700">What LITbg costs at each moment</text>
+<text x="32" y="70" fill="#a39fc4" font-size="14">Private working set with two different 4K videos on two screens. Orange = the engine, purple = the control app while its window is open.</text>
+<line x1="302" y1="90" x2="302" y2="404" stroke="#322c63" stroke-width="1"/>
+<text x="302" y="426" fill="#a39fc4" font-size="12" text-anchor="middle">0 MB</text>
+<line x1="411.6" y1="90" x2="411.6" y2="404" stroke="#322c63" stroke-width="1"/>
+<text x="411.6" y="426" fill="#a39fc4" font-size="12" text-anchor="middle">52 MB</text>
+<line x1="521.2" y1="90" x2="521.2" y2="404" stroke="#322c63" stroke-width="1"/>
+<text x="521.2" y="426" fill="#a39fc4" font-size="12" text-anchor="middle">104 MB</text>
+<line x1="630.8" y1="90" x2="630.8" y2="404" stroke="#322c63" stroke-width="1"/>
+<text x="630.8" y="426" fill="#a39fc4" font-size="12" text-anchor="middle">156 MB</text>
+<line x1="740.4" y1="90" x2="740.4" y2="404" stroke="#322c63" stroke-width="1"/>
+<text x="740.4" y="426" fill="#a39fc4" font-size="12" text-anchor="middle">208 MB</text>
+<line x1="850" y1="90" x2="850" y2="404" stroke="#322c63" stroke-width="1"/>
+<text x="850" y="426" fill="#a39fc4" font-size="12" text-anchor="middle">260 MB</text>
+<text x="288" y="126" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Playing, app closed</text>
+<rect x="302" y="112" width="47" height="26" rx="5" fill="#e8571b"/>
+<text x="361" y="131" fill="#f1eefc" font-size="14" font-weight="700">22.3 MB</text>
+<text x="288" y="176" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Playing, app open</text>
+<rect x="302" y="162" width="42.15" height="26" rx="5" fill="#e8571b"/>
+<rect x="344.15" y="162" width="168.4" height="26" rx="5" fill="#8a85b8"/>
+<text x="524.56" y="181" fill="#f1eefc" font-size="14" font-weight="700">100 MB  (20 engine + 80 app)</text>
+<text x="288" y="226" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Paused</text>
+<rect x="302" y="212" width="7.17" height="26" rx="5" fill="#e8571b"/>
+<text x="321.17" y="231" fill="#f1eefc" font-size="14" font-weight="700">3.4 MB</text>
+<text x="288" y="276" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Paused 20 s, memory released</text>
+<rect x="302" y="262" width="4" height="26" rx="5" fill="#e8571b"/>
+<text x="318" y="281" fill="#f1eefc" font-size="14" font-weight="700">1.9 MB</text>
+<text x="288" y="326" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Nothing assigned</text>
+<rect x="302" y="312" width="3.37" height="26" rx="5" fill="#e8571b"/>
+<text x="317.37" y="331" fill="#f1eefc" font-size="14" font-weight="700">1.6 MB</text>
+<text x="288" y="376" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Lively Wallpaper, playing</text>
+<text x="288" y="393" fill="#a39fc4" font-size="11" text-anchor="end">for scale</text>
+<rect x="302" y="362" width="512.17" height="26" rx="5" fill="#8a85b8"/>
+<text x="826.17" y="381" fill="#f1eefc" font-size="14" font-weight="700">243 MB</text>
+<text x="32" y="460" fill="#a39fc4" font-size="12">Close the app window and its web view exits completely: 7 processes, 0 MB.</text>
+</svg>
+

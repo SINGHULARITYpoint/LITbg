@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 678" width="1000" height="678" role="img" aria-labelledby="t d" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">
+<title id="t">LITbg RAM across nine real 4K wallpapers</title><desc id="d">Bar chart of LITbg average RAM for ten scenarios, all between 9.6 and 24.5 MB, under a 50 MB budget.</desc>
+<rect width="1000" height="678" rx="16" fill="#14102e"/>
+<rect x="1" y="1" width="998" height="676" rx="15" fill="none" stroke="#322c63" stroke-width="2"/>
+<text x="32" y="46" fill="#f1eefc" font-size="22" font-weight="700">LITbg RAM across nine real 4K wallpapers</text>
+<text x="32" y="70" fill="#a39fc4" font-size="14">Average private working set, both screens, with &quot;pause when covered&quot; off. White tick = peak (an arrow means it goes off the chart).</text>
+<line x1="362" y1="90" x2="362" y2="604" stroke="#322c63" stroke-width="1"/>
+<text x="362" y="626" fill="#a39fc4" font-size="12" text-anchor="middle">0 MB</text>
+<line x1="459.6" y1="90" x2="459.6" y2="604" stroke="#322c63" stroke-width="1"/>
+<text x="459.6" y="626" fill="#a39fc4" font-size="12" text-anchor="middle">12 MB</text>
+<line x1="557.2" y1="90" x2="557.2" y2="604" stroke="#322c63" stroke-width="1"/>
+<text x="557.2" y="626" fill="#a39fc4" font-size="12" text-anchor="middle">24 MB</text>
+<line x1="654.8" y1="90" x2="654.8" y2="604" stroke="#322c63" stroke-width="1"/>
+<text x="654.8" y="626" fill="#a39fc4" font-size="12" text-anchor="middle">36 MB</text>
+<line x1="752.4" y1="90" x2="752.4" y2="604" stroke="#322c63" stroke-width="1"/>
+<text x="752.4" y="626" fill="#a39fc4" font-size="12" text-anchor="middle">48 MB</text>
+<line x1="850" y1="90" x2="850" y2="604" stroke="#322c63" stroke-width="1"/>
+<text x="850" y="626" fill="#a39fc4" font-size="12" text-anchor="middle">60 MB</text>
+<line x1="768.67" y1="90" x2="768.67" y2="604" stroke="#f5b942" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="774.67" y="86" fill="#f5b942" font-size="12" font-weight="600">50 MB budget</text>
+<text x="348" y="126" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Cars: Audi RS6 (H.264, 60 fps)</text>
+<rect x="362" y="112" width="130.13" height="26" rx="5" fill="#e8571b"/>
+<line x1="706.85" y1="110" x2="706.85" y2="140" stroke="#f1eefc" stroke-width="3" stroke-linecap="round"/>
+<text x="718.85" y="131" fill="#f1eefc" font-size="14" font-weight="700">16.0 MB</text>
+<text x="348" y="176" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Cars: Toyota Supra (H.264, 30 fps, 16 Mb/s)</text>
+<rect x="362" y="162" width="199.27" height="26" rx="5" fill="#e8571b"/>
+<path d="M840,164 l10,11 l-10,11" fill="none" stroke="#f1eefc" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="862" y="181" fill="#f1eefc" font-size="14" font-weight="700">24.5 MB</text>
+<text x="348" y="226" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Cars: Midnight Inferno Lamborghini (H.264, 102 s)</text>
+<rect x="362" y="212" width="78.08" height="26" rx="5" fill="#e8571b"/>
+<line x1="453.09" y1="210" x2="453.09" y2="240" stroke="#f1eefc" stroke-width="3" stroke-linecap="round"/>
+<text x="465.09" y="231" fill="#f1eefc" font-size="14" font-weight="700">9.6 MB</text>
+<text x="348" y="276" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Marvel-DC: Batman Rain (HEVC, 60 fps)</text>
+<rect x="362" y="262" width="96.79" height="26" rx="5" fill="#e8571b"/>
+<line x1="581.6" y1="260" x2="581.6" y2="290" stroke="#f1eefc" stroke-width="3" stroke-linecap="round"/>
+<text x="593.6" y="281" fill="#f1eefc" font-size="14" font-weight="700">11.9 MB</text>
+<text x="348" y="326" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Marvel-DC: Spider-Man Black Logo (H.264, 30 fps)</text>
+<rect x="362" y="312" width="78.89" height="26" rx="5" fill="#e8571b"/>
+<line x1="550.69" y1="310" x2="550.69" y2="340" stroke="#f1eefc" stroke-width="3" stroke-linecap="round"/>
+<text x="562.69" y="331" fill="#f1eefc" font-size="14" font-weight="700">9.7 MB</text>
+<text x="348" y="376" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Marvel-DC: Batman in Night City (H.264, 60 fps)</text>
+<rect x="362" y="362" width="84.59" height="26" rx="5" fill="#e8571b"/>
+<line x1="531.17" y1="360" x2="531.17" y2="390" stroke="#f1eefc" stroke-width="3" stroke-linecap="round"/>
+<text x="543.17" y="381" fill="#f1eefc" font-size="14" font-weight="700">10.4 MB</text>
+<text x="348" y="426" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">PS5: Hunt Showdown (H.264, 20 Mb/s)</text>
+<rect x="362" y="412" width="152.91" height="26" rx="5" fill="#e8571b"/>
+<line x1="622.27" y1="410" x2="622.27" y2="440" stroke="#f1eefc" stroke-width="3" stroke-linecap="round"/>
+<text x="634.27" y="431" fill="#f1eefc" font-size="14" font-weight="700">18.8 MB</text>
+<text x="348" y="476" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">PS5: GTA VI Vice City (H.264, 78 s)</text>
+<rect x="362" y="462" width="132.57" height="26" rx="5" fill="#e8571b"/>
+<line x1="645.85" y1="460" x2="645.85" y2="490" stroke="#f1eefc" stroke-width="3" stroke-linecap="round"/>
+<text x="657.85" y="481" fill="#f1eefc" font-size="14" font-weight="700">16.3 MB</text>
+<text x="348" y="526" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">PS5: The Last of Us (H.264, 60 fps)</text>
+<rect x="362" y="512" width="126.07" height="26" rx="5" fill="#e8571b"/>
+<line x1="518.97" y1="510" x2="518.97" y2="540" stroke="#f1eefc" stroke-width="3" stroke-linecap="round"/>
+<text x="530.97" y="531" fill="#f1eefc" font-size="14" font-weight="700">15.5 MB</text>
+<text x="348" y="576" fill="#f1eefc" font-size="14" font-weight="600" text-anchor="end">Two different videos, one per screen</text>
+<rect x="362" y="562" width="158.6" height="26" rx="5" fill="#19b3b8"/>
+<line x1="719.05" y1="560" x2="719.05" y2="590" stroke="#f1eefc" stroke-width="3" stroke-linecap="round"/>
+<text x="731.05" y="581" fill="#f1eefc" font-size="14" font-weight="700">19.5 MB</text>
+<text x="32" y="660" fill="#a39fc4" font-size="12">Peaks happen for about a second when a video opens or loops. Lively used 243 MB on a comparable setup.</text>
+</svg>
+
