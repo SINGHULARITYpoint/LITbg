@@ -9,7 +9,7 @@
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MapWindowPoints,
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, MapWindowPoints,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, Result, w};
@@ -31,27 +31,35 @@ impl Layout {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Monitor {
     pub handle: HMONITOR,
+    /// GDI device name, e.g. `\\.\DISPLAY2` (what Lively's WallpaperLayout.json stores).
+    pub device: String,
     pub rect: RECT,
     pub work: RECT,
     pub primary: bool,
 }
 
+impl Monitor {
+    pub fn size(&self) -> (u32, u32) {
+        ((self.rect.right - self.rect.left) as u32, (self.rect.bottom - self.rect.top) as u32)
+    }
+}
+
 pub fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn cb(m: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
         let out = unsafe { &mut *(data.0 as *mut Vec<Monitor>) };
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if unsafe { GetMonitorInfoW(m, &mut info) }.as_bool() {
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        if unsafe { GetMonitorInfoW(m, &mut info as *mut _ as *mut MONITORINFO) }.as_bool() {
+            let n = info.szDevice.iter().position(|&c| c == 0).unwrap_or(info.szDevice.len());
             out.push(Monitor {
                 handle: m,
-                rect: info.rcMonitor,
-                work: info.rcWork,
-                primary: info.dwFlags & MONITORINFOF_PRIMARY != 0,
+                device: String::from_utf16_lossy(&info.szDevice[..n]),
+                rect: info.monitorInfo.rcMonitor,
+                work: info.monitorInfo.rcWork,
+                primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
             });
         }
         true.into()
@@ -165,7 +173,7 @@ fn class_name(hwnd: HWND) -> String {
 }
 
 /// True when the foreground window hides the given monitor (fullscreen, or maximized on it).
-pub fn monitor_covered(mon: &Monitor, own: HWND) -> bool {
+pub fn monitor_covered(mon: &Monitor, own: HWND, count_maximized: bool) -> bool {
     unsafe {
         let fg = GetForegroundWindow();
         if fg.0.is_null() || fg == own || !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() {
@@ -179,6 +187,6 @@ pub fn monitor_covered(mon: &Monitor, own: HWND) -> bool {
             return false;
         }
         let covers = |t: &RECT| r.left <= t.left && r.top <= t.top && r.right >= t.right && r.bottom >= t.bottom;
-        covers(&mon.rect) || (IsZoomed(fg).as_bool() && covers(&mon.work))
+        covers(&mon.rect) || (count_maximized && IsZoomed(fg).as_bool() && covers(&mon.work))
     }
 }

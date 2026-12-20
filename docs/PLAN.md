@@ -49,7 +49,7 @@ where the GPU and codec extensions do. libmpv stays a possible fallback for odd 
 One Rust binary that plays one 4K video behind the desktop icons on one monitor, decoding on the GPU,
 plus a benchmark script that compares it against Lively on the same clips. Details in the Phase 0 proposal below.
 
-### Phase 1: engine core
+### Phase 1: engine core (done, see PHASE1-RESULTS.md: 14 MB avg for two monitors)
 Multi-monitor (span, duplicate, per-screen), DPI and hot-plug handling, the pause scheduler, tray icon,
 Lively library and settings import, crash-safe restore of the original wallpaper, auto-start.
 

@@ -5,19 +5,22 @@
 newBG is a Rust rewrite of the ideas behind [Lively Wallpaper](https://github.com/rocksdanister/lively).
 It has one goal: the smallest memory footprint of any animated wallpaper engine, without dropping frames at 4K.
 
-> Status: pre-alpha. Phase 0 (measurement spike) works. See [docs/PLAN.md](docs/PLAN.md) and
-> [docs/PHASE0-RESULTS.md](docs/PHASE0-RESULTS.md).
+> Status: pre-alpha. Phase 1 (engine core) works. See [docs/PLAN.md](docs/PLAN.md),
+> [docs/PHASE0-RESULTS.md](docs/PHASE0-RESULTS.md) and [docs/PHASE1-RESULTS.md](docs/PHASE1-RESULTS.md).
 
 ## Try it
 
 ```powershell
 cargo build --release
-.\target\release\newbg-engine.exe --list
-.\target\release\newbg-engine.exe --video path\to\clip.mp4 --monitor 1
+.\target\release\newbg-engine.exe --import-lively     # copy your Lively video wallpapers and layout
+.\target\release\newbg-engine.exe --list              # monitors and what each will play
+.\target\release\newbg-engine.exe                     # run (tray icon: right-click to pause or exit)
+.\target\release\newbg-engine.exe --autostart on      # start with Windows
 ```
 
-Press Ctrl+C to stop. Your normal wallpaper comes back when it exits. Useful flags: `--no-pause` (keep playing when a
-window covers the monitor), `--duration SECS`, `--adapter N`, `--pause-on-battery`, `--backend engine` (Media Engine, for comparison).
+Or play one file on every monitor: `newbg-engine.exe --video path\to\clip.mp4`.
+Settings live in `%APPDATA%\newBG\config.json` (imported videos are copied to `%APPDATA%\newBG\library`).
+Debug flags: `--config PATH`, `--no-pause`, `--no-trim`, `--no-tray`, `--duration SECS`.
 
 ## How it stays light
 
