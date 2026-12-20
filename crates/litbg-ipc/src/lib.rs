@@ -1,5 +1,6 @@
 //! LITbg control protocol: one JSON request line, one JSON response line, per connection,
-//! over the named pipe `\\.\pipe\LITbg.engine.<user>`.
+//! over the named pipe `\\.\pipe\LITbg.engine.<user>` on Windows, or the Unix socket
+//! `$XDG_RUNTIME_DIR/litbg.sock` (falling back to `/tmp/litbg-<user>.sock`) elsewhere.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -7,10 +8,25 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+/// File name of the engine program next to the CLI and the app.
+pub const ENGINE_EXE: &str = if cfg!(windows) { "litbg-engine.exe" } else { "litbg-engine" };
+
+#[cfg(windows)]
 pub fn pipe_name() -> String {
     let user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
     let user: String = user.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     format!(r"\\.\pipe\LITbg.engine.{user}")
+}
+
+/// Where the engine listens on Linux and macOS.
+#[cfg(not(windows))]
+pub fn socket_path() -> PathBuf {
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        return PathBuf::from(dir).join("litbg.sock");
+    }
+    let user = std::env::var("USER").unwrap_or_else(|_| "user".into());
+    let user: String = user.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    PathBuf::from(format!("/tmp/litbg-{user}.sock"))
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -97,13 +113,13 @@ impl std::fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
-/// Sends one request to the running engine and waits for its answer.
-pub fn send(req: &Request) -> Result<Response, ClientError> {
+#[cfg(windows)]
+fn connect() -> Result<std::fs::File, ClientError> {
     let name = pipe_name();
     let deadline = Instant::now() + Duration::from_secs(3);
-    let mut pipe = loop {
+    loop {
         match std::fs::OpenOptions::new().read(true).write(true).open(&name) {
-            Ok(p) => break p,
+            Ok(p) => return Ok(p),
             // ERROR_PIPE_BUSY (231): every instance is serving someone; retry briefly.
             Err(e) if e.raw_os_error() == Some(231) && Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(20));
@@ -111,7 +127,24 @@ pub fn send(req: &Request) -> Result<Response, ClientError> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(ClientError::NotRunning),
             Err(e) => return Err(ClientError::Io(e)),
         }
-    };
+    }
+}
+
+#[cfg(not(windows))]
+fn connect() -> Result<std::os::unix::net::UnixStream, ClientError> {
+    use std::io::ErrorKind::{ConnectionRefused, NotFound};
+    let stream = std::os::unix::net::UnixStream::connect(socket_path()).map_err(|e| match e.kind() {
+        NotFound | ConnectionRefused => ClientError::NotRunning,
+        _ => ClientError::Io(e),
+    })?;
+    // Same budget as the Windows client's busy-pipe wait.
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    Ok(stream)
+}
+
+/// Sends one request to the running engine and waits for its answer.
+pub fn send(req: &Request) -> Result<Response, ClientError> {
+    let mut pipe = connect()?;
     let mut line = serde_json::to_string(req).map_err(|e| ClientError::Protocol(e.to_string()))?;
     line.push('\n');
     pipe.write_all(line.as_bytes()).map_err(ClientError::Io)?;

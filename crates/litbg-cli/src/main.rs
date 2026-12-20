@@ -34,8 +34,8 @@ fn parse_bool(v: Option<String>) -> Result<Option<bool>, String> {
 fn engine_exe() -> PathBuf {
     std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.join("litbg-engine.exe")))
-        .unwrap_or_else(|| PathBuf::from("litbg-engine.exe"))
+        .and_then(|p| p.parent().map(|d| d.join(litbg_ipc::ENGINE_EXE)))
+        .unwrap_or_else(|| PathBuf::from(litbg_ipc::ENGINE_EXE))
 }
 
 fn start_engine() -> Result<(), String> {

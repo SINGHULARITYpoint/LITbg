@@ -12,6 +12,7 @@ use litbg_ipc::{Request, Response, Status};
 use serde::Serialize;
 
 const VIDEO_EXTS: &[&str] = &["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv"];
+#[cfg(windows)]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 fn call(req: Request) -> Result<Response, String> {
@@ -27,7 +28,16 @@ fn sibling(name: &str) -> PathBuf {
 }
 
 fn default_library() -> PathBuf {
-    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("LITbg").join("library")
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+    };
+    base.unwrap_or_default().join("LITbg").join("library")
 }
 
 // Commands run off the UI thread so pipe calls never freeze the window.
@@ -36,7 +46,7 @@ fn ensure_engine() -> Result<bool, String> {
     if litbg_ipc::is_running() {
         return Ok(true);
     }
-    let exe = sibling("litbg-engine.exe");
+    let exe = sibling(litbg_ipc::ENGINE_EXE);
     std::process::Command::new(&exe).spawn().map_err(|e| format!("starting {}: {e}", exe.display()))?;
     for _ in 0..50 {
         std::thread::sleep(Duration::from_millis(100));
@@ -161,15 +171,29 @@ fn quit_engine() -> Result<(), String> {
 // Commands run off the UI thread so pipe calls never freeze the window.
 #[tauri::command(async)]
 fn autostart() -> bool {
-    windows_registry::CURRENT_USER.open(RUN_KEY).and_then(|k| k.get_string("LITbg")).is_ok()
+    #[cfg(windows)]
+    {
+        windows_registry::CURRENT_USER.open(RUN_KEY).and_then(|k| k.get_string("LITbg")).is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[cfg(not(windows))]
+#[tauri::command(async)]
+fn set_autostart(_enable: bool) -> Result<(), String> {
+    Err("Start with the system is only available on Windows so far".into())
 }
 
 // Commands run off the UI thread so pipe calls never freeze the window.
+#[cfg(windows)]
 #[tauri::command(async)]
 fn set_autostart(enable: bool) -> Result<(), String> {
     let key = windows_registry::CURRENT_USER.create(RUN_KEY).map_err(|e| e.to_string())?;
     if enable {
-        let exe = sibling("litbg-engine.exe");
+        let exe = sibling(litbg_ipc::ENGINE_EXE);
         key.set_string("LITbg", format!("\"{}\"", exe.display())).map_err(|e| e.to_string())
     } else {
         match key.remove_value("LITbg") {

@@ -39,6 +39,9 @@
 > LITbg is **pre-alpha**. Video wallpapers work well on the author's machine (RTX 4070 laptop, two screens, Windows 11).
 > There is no installer or signed release yet, so for now you build it yourself (it takes about two minutes).
 > HTML wallpapers are not supported yet. See [Status](#status).
+>
+> **Windows only for now.** Linux and macOS are planned and 1.0 will not ship until all three work. Today the code builds on all three in CI,
+> but the wallpaper engine itself only runs on Windows. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ## Why
 
@@ -75,7 +78,7 @@ heavy out of the way:
 
 ## Install
 
-LITbg needs Windows 10 or 11 with a GPU that decodes your video's codec (any recent NVIDIA, AMD or Intel GPU for H.264 and HEVC).
+LITbg currently needs Windows 10 or 11 (Linux and macOS are planned, see [docs/PLATFORMS.md](docs/PLATFORMS.md)) with a GPU that decodes your video's codec (any recent NVIDIA, AMD or Intel GPU for H.264 and HEVC).
 The control panel uses WebView2, which ships with Windows 11.
 
 Until the first release, build from source with [Rust](https://rustup.rs) (stable, 2024 edition):
