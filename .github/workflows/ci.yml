@@ -55,7 +55,8 @@ jobs:
           ./target/release/litbg play
           touch "$RUNNER_TEMP/clip.mp4"
           ./target/release/litbg setwp --file "$RUNNER_TEMP/clip.mp4"
-          grep -q clip.mp4 "$XDG_CONFIG_HOME/litbg/config.json"
+          cfg=$(./target/release/litbg status | sed -n "s/.*config: //p")
+          grep -q clip.mp4 "$cfg"
           ./target/release/litbg settings --release-after 30
           ./target/release/litbg status | grep -q "release after: 30s"
           ./target/release/litbg quit
