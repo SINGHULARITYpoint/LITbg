@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="docs/readme/hero.jpg" alt="A lone samurai in a straw hat on a cliff, looking at a huge orange sun over teal mountains" width="100%">
+</p>
+
+<p align="center">
   <img src="docs/readme/icon.png" alt="LITbg" width="96" height="96">
 </p>
 
@@ -42,15 +46,32 @@ Animated wallpaper apps are famous for eating memory: a .NET app, a watchdog, an
 Lively Wallpaper used **243 MB** on the author's two 4K screens. LITbg does the same job in about **20 MB**, by keeping everything
 heavy out of the way:
 
-- **The video never touches system RAM.** Frames are decoded by the GPU through Media Foundation and presented straight to a
-  DirectComposition swap chain behind the desktop icons. No frame copies, no player process.
-- **One small resident process.** The engine is a single 0.4 MB native binary. No runtime, no garbage collector, no browser.
-- **The app is not resident.** The Tauri control panel (about 80 MB while open) exits fully when you close it, web view and all.
-  The engine keeps playing without it.
-- **It stops when you can't see it.** A maximized window or game over a screen, battery power, a locked PC or a switched-off
-  display all pause decoding. After 20 seconds paused, even the decoder is released and the engine drops to about 2 MB.
-- **It trims itself.** GPU drivers like to leave memory behind on long, high-bitrate clips, so the engine trims its own working set
-  every second while playing.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/readme/feat-gpu.jpg" alt="A samurai slices a glowing video frame in half" width="100%"><br>
+      <b>The GPU does the work.</b> Frames are decoded by the GPU through Media Foundation and presented straight to a
+      DirectComposition swap chain behind the desktop icons. No frame copies, no player process.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/readme/feat-tiny.jpg" alt="A tiny feather outweighs a giant boulder on a scale" width="100%"><br>
+      <b>One small process.</b> The engine is a single 0.4 MB native binary. No runtime, no garbage collector, no browser.
+      It also trims its own memory once a second, because GPU drivers like to leave pages behind on long clips.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/readme/feat-sleep.jpg" alt="A samurai meditates under a cloud that covers the sun" width="100%"><br>
+      <b>It sleeps when you can't see it.</b> A maximized window or game over a screen, battery power, a locked PC or a
+      switched-off display all pause decoding. After 20 seconds paused, even the decoder is released and the engine drops to about 2 MB.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/readme/feat-control.jpg" alt="A samurai reads a scroll under a paper lantern" width="100%"><br>
+      <b>The app only exists while you use it.</b> The Tauri control panel (about 80 MB while open) exits fully when you close it,
+      web view and all. The engine keeps playing without it, and the <code>litbg</code> command line works either way.
+    </td>
+  </tr>
+</table>
 
 ## Install
 

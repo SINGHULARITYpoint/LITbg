@@ -24,6 +24,19 @@ const ID_EXIT: usize = 2;
 const WTS_SESSION_LOCK: usize = 7;
 const WTS_SESSION_UNLOCK: usize = 8;
 
+/// The tray icon is a 32x32 PNG compiled into the exe (no resource file or extra dependency).
+fn tray_icon() -> HICON {
+    static PNG: &[u8] = include_bytes!("../assets/tray.png");
+    static ICON: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+    let raw = *ICON.get_or_init(|| unsafe {
+        CreateIconFromResourceEx(PNG, true, 0x0003_0000, 32, 32, LR_DEFAULTCOLOR)
+            .or_else(|_| LoadIconW(None, IDI_APPLICATION))
+            .unwrap_or_default()
+            .0 as isize
+    });
+    HICON(raw as *mut _)
+}
+
 fn tray_data(hwnd: HWND) -> NOTIFYICONDATAW {
     let mut nid = NOTIFYICONDATAW {
         cbSize: size_of::<NOTIFYICONDATAW>() as u32,
@@ -31,7 +44,7 @@ fn tray_data(hwnd: HWND) -> NOTIFYICONDATAW {
         uID: 1,
         uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
         uCallbackMessage: WM_TRAY,
-        hIcon: unsafe { LoadIconW(None, IDI_APPLICATION).unwrap_or_default() },
+        hIcon: tray_icon(),
         ..Default::default()
     };
     let tip: Vec<u16> = "LITbg".encode_utf16().collect();

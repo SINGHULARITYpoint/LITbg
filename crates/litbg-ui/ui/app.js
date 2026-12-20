@@ -99,7 +99,7 @@ function renderLibrary() {
       img.alt = "";
       thumb.append(img);
     } else {
-      thumb.textContent = "▶";
+      thumb.setAttribute("aria-label", "No preview image"); // the placeholder art is the CSS background
     }
     const meta = document.createElement("div");
     meta.className = "meta";

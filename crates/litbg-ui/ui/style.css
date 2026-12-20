@@ -1,31 +1,28 @@
+/* Palette from the logo art: deep indigo, teal, burnt orange. Always dark, like the art. */
 :root {
-  color-scheme: light dark;
-  --bg: #0f1115;
-  --panel: #171a21;
-  --panel-2: #1e222b;
-  --text: #e8eaf0;
-  --muted: #9aa1b2;
-  --accent: #6366f1;
-  --accent-2: #14b8a6;
-  --danger: #ef4444;
-  --border: #2a2f3a;
+  color-scheme: dark;
+  --bg: #100d26;
+  --panel: #19153a;
+  --panel-2: #231e4d;
+  --text: #f1eefc;
+  --muted: #a39fc4;
+  --accent: #e8571b;
+  --accent-2: #19b3b8;
+  --danger: #ff6b5c;
+  --border: #322c63;
   font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-}
-@media (prefers-color-scheme: light) {
-  :root { --bg: #f5f6f8; --panel: #ffffff; --panel-2: #f0f1f5; --text: #15171c; --muted: #5d6475; --border: #dfe2e8; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
 header {
   position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center;
-  padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--border);
+  padding: 14px 24px; border-bottom: 2px solid var(--accent);
+  background: linear-gradient(90deg, rgba(16, 13, 38, .92) 0%, rgba(16, 13, 38, .55) 60%, rgba(16, 13, 38, .8) 100%), url("assets/header.jpg") center / cover;
 }
-.brand { display: flex; align-items: center; gap: 10px; }
-.logo {
-  display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; font-weight: 700; color: white;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-}
-h1 { font-size: 18px; margin: 0; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.logo { width: 40px; height: 40px; border-radius: 9px; box-shadow: 0 0 0 2px var(--border); }
+.tag { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font-size: 20px; margin: 0; letter-spacing: .04em; }
 h2 { font-size: 15px; margin: 0 0 10px; }
 main { padding: 8px 24px 32px; max-width: 1200px; margin: 0 auto; }
 section { margin-top: 22px; }
@@ -36,8 +33,8 @@ section { margin-top: 22px; }
 .small { font-size: 12px; }
 .hidden { display: none !important; }
 .pill { padding: 4px 10px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; }
-.pill.playing { color: #22c55e; }
-.pill.paused { color: #f59e0b; }
+.pill.playing { color: #4be0b0; }
+.pill.paused { color: #f5b942; }
 button {
   font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border);
   padding: 7px 14px; border-radius: 8px; cursor: pointer;
@@ -56,13 +53,13 @@ button.danger { color: var(--danger); }
 .monitor .name { font-weight: 600; }
 .monitor .what { margin-top: 4px; font-size: 12px; color: var(--muted); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .monitor .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
-.monitor .dot.on { background: #22c55e; }
+.monitor .dot.on { background: #4be0b0; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; cursor: pointer; position: relative; }
 .card:hover { border-color: var(--accent); }
 .card.active { border-color: var(--accent-2); box-shadow: 0 0 0 1px var(--accent-2); }
-.thumb { aspect-ratio: 16 / 9; background: linear-gradient(135deg, #22263a, #16302d); display: grid; place-items: center; color: var(--muted); font-size: 28px; }
+.thumb { aspect-ratio: 16 / 9; background: var(--panel-2) url("assets/empty-thumbnail.jpg") center / cover; display: grid; place-items: center; color: var(--muted); font-size: 28px; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card .meta { padding: 8px 10px; display: flex; justify-content: space-between; gap: 8px; }
 .card .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
