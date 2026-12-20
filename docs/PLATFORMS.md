@@ -39,3 +39,13 @@ On Linux the engine draws on compositors that offer `wlr-layer-shell` (Sway, Hyp
    hardware, a person confirming the wallpaper really sits behind the icons, and the pause rules checked by hand.
 
 Want to help on Linux or macOS? See [CONTRIBUTING.md](../CONTRIBUTING.md) and open an issue first so we can agree on the approach.
+
+## Open for contributors: macOS verification
+
+The macOS engine builds and passes the control-channel test in CI, but nobody has run it on a Mac, and it cannot draw yet. This needs a real Mac (macOS runners and virtual machines on other hardware can't show a wallpaper). If you have one, a good first contribution is:
+
+1. Write the macOS `Backend` (see `crates/litbg-engine/src/backend.rs`): a borderless `NSWindow` at the desktop-icon level per screen, playing video with AVFoundation / VideoToolbox.
+2. Run the engine on your Mac and confirm the wallpaper sits behind the icons, pauses when covered, and survives sleep and a screen being unplugged.
+3. Measure memory and frame rate with the benchmark in [BENCHMARKS.md](BENCHMARKS.md), and commit the result.
+
+Open an issue first so we can agree on the approach, then send a pull request.
