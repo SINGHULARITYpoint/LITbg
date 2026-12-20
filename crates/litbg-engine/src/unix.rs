@@ -214,4 +214,6 @@ fn run(
         }
         idle = paused || backend.visible_devices().is_empty();
     }
+    // The connection thread that answered `quit` may still be writing its reply; give it a moment.
+    std::thread::sleep(Duration::from_millis(150));
 }
