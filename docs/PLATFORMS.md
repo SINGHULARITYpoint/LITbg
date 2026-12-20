@@ -8,13 +8,13 @@ LITbg 1.0 will not ship until it works on Windows, Linux and macOS. This is wher
 | `litbg` command line | works | drives a real engine in CI | drives a real engine in CI |
 | Control socket (engine side) | named pipe, works | Unix socket, works (tested in CI) | Unix socket, works (tested in CI) |
 | Engine starts, stores settings, answers commands | works | works | works |
-| Finds screens | works | works on Wayland (not yet tested on a real desktop) | not written |
-| Draws video behind the desktop | **works** | **not written** | **not written** |
+| Finds screens | works | works on Wayland (tested in headless Sway) | not written |
+| Draws video behind the desktop | **works** | **works on Sway and other `wlr-layer-shell` desktops (tested in headless Sway in CI, software decoding)**; GNOME, X11 and real-GPU decoding untested | **not written** |
 | Memory and speed measured | yes ([BENCHMARKS.md](BENCHMARKS.md)) | no | no |
 
 "Builds in CI" means every push compiles that platform and runs the tests, so we find out as soon as something breaks.
-The engine and CLI test in CI runs headless, so it proves the control channel and settings, not drawing. Nobody has run LITbg on a real Linux or macOS desktop yet.
-On Linux and macOS the engine now starts, keeps your settings and answers `litbg` and app commands, but it cannot draw or play video yet, so no wallpaper appears. It says so when it starts.
+The engine and CLI test in CI runs headless, so it proves the control channel and settings, not drawing. Linux drawing is additionally tested in CI inside a headless Sway desktop ([bench/test-linux-wayland.sh](../bench/test-linux-wayland.sh)): it checks from screenshots that the video plays behind the desktop, pauses, resumes, loops and quits cleanly. That test uses software decoding on a machine with no GPU, so it proves the surface and the controls, not GPU decoding, memory use or behavior on a real desktop (KDE, Hyprland). Nobody has run LITbg on a real Linux or macOS desktop yet.
+On Linux the engine draws on compositors that offer `wlr-layer-shell` (Sway, Hyprland, KDE) and says so when it cannot (for example GNOME). On macOS the engine starts, keeps your settings and answers commands, but cannot draw yet, so no wallpaper appears. It says so when it starts.
 
 ## What the Windows engine uses, and what each platform needs instead
 
@@ -32,7 +32,7 @@ On Linux and macOS the engine now starts, keeps your settings and answers `litbg
 ## Order of work
 
 1. **Done:** everything compiles on all three systems and CI runs on all three. The engine is split into shared parts (config, commands, pause state, the `Backend` interface) and platform parts, and on Linux and macOS it already serves the control socket.
-2. **Next (Linux):** the Wayland backend that draws behind the desktop (`wlr-layer-shell`) and decodes on the GPU. This needs a real Linux desktop to develop against; the WSL test setup has no layer-shell and no GPU decode.
+2. **Done (Linux, first version):** the Wayland backend draws behind the desktop with `wlr-layer-shell` and GStreamer. **Next:** run it on real Linux desktops with a GPU, check VA-API/NVDEC decoding and the memory budget, and add a pause rule for covered windows.
 3. After Wayland on KDE or Sway: X11, then GNOME.
 4. macOS after Linux.
 5. **Release gate for 1.0:** each platform needs the same nine-video benchmark from [BENCHMARKS.md](BENCHMARKS.md) on real

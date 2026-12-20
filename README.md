@@ -40,8 +40,7 @@
 > There is no installer or signed release yet, so for now you build it yourself (it takes about two minutes).
 > HTML wallpapers are not supported yet. See [Status](#status).
 >
-> **Windows only for now.** Linux and macOS are planned and 1.0 will not ship until all three work. Today the code builds on all three in CI,
-> but only the Windows engine can draw a wallpaper today. The Linux and macOS engines start and take commands but draw nothing yet. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
+> **Windows first.** 1.0 will not ship until Windows, Linux and macOS all work. Today the code builds on all three in CI. Windows is the finished engine. Linux draws wallpapers on Sway-style (`wlr-layer-shell`) desktops, tested only in a virtual desktop so far. The macOS engine starts and takes commands but draws nothing yet. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ## Why
 
