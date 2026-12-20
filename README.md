@@ -5,7 +5,19 @@
 newBG is a Rust rewrite of the ideas behind [Lively Wallpaper](https://github.com/rocksdanister/lively).
 It has one goal: the smallest memory footprint of any animated wallpaper engine, without dropping frames at 4K.
 
-> Status: pre-alpha. Phase 0 (measurement spike) is in progress. See [docs/PLAN.md](docs/PLAN.md).
+> Status: pre-alpha. Phase 0 (measurement spike) works. See [docs/PLAN.md](docs/PLAN.md) and
+> [docs/PHASE0-RESULTS.md](docs/PHASE0-RESULTS.md).
+
+## Try it
+
+```powershell
+cargo build --release
+.\target\release\newbg-engine.exe --list
+.\target\release\newbg-engine.exe --video path\to\clip.mp4 --monitor 1
+```
+
+Press Ctrl+C to stop. Your normal wallpaper comes back when it exits. Useful flags: `--no-pause` (keep playing when a
+window covers the monitor), `--duration SECS`, `--adapter N`, `--pause-on-battery`, `--backend engine` (Media Engine, for comparison).
 
 ## How it stays light
 
@@ -17,13 +29,14 @@ It has one goal: the smallest memory footprint of any animated wallpaper engine,
   Long pauses release the decoder.
 - **Web wallpapers are opt-in.** HTML wallpapers run in WebView2 and cost more RAM by nature. Lively's HTML library still works, but video is the fast path.
 
-## Targets (to be verified in Phase 0)
+## Phase 0 numbers (RTX 4070 Laptop, 4K monitor)
 
-| Metric | Lively 2026.2.8 (measured) | newBG target |
+| Metric | Lively 2026.2.8 | newBG |
 |---|---|---|
-| Resident engine RAM (private working set) | ~183 MB core + 16 MB watchdog + ~178 MB mpv | < 30 MB total for a 4K video wallpaper |
-| CPU while playing 4K60 HEVC/AV1 | TBD | < 1% (hardware decode) |
-| CPU/GPU while paused | TBD | ~0% |
+| RAM, private working set (Task Manager "Memory") | 243 MB avg for 2 screens (~120 MB per screen) | 14-21 MB avg per screen (H.264, HEVC, AV1, 4K60) |
+| CPU while playing 4K | 0.22% | 0.00% |
+| RAM / CPU while covered by a fullscreen or maximized app | keeps decoding | 1.4 MB / 0% |
+| Dropped frames | n/a | 0 |
 
 ## License
 

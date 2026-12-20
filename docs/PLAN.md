@@ -45,7 +45,7 @@ where the GPU and codec extensions do. libmpv stays a possible fallback for odd 
 
 ## Phases
 
-### Phase 0: prove the RAM claim (current)
+### Phase 0: prove the RAM claim (done, see PHASE0-RESULTS.md: 14-21 MB avg at 4K, 0% CPU)
 One Rust binary that plays one 4K video behind the desktop icons on one monitor, decoding on the GPU,
 plus a benchmark script that compares it against Lively on the same clips. Details in the Phase 0 proposal below.
 
