@@ -4,6 +4,10 @@ All notable changes to LITbg. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
+First pre-alpha release. Windows only; Linux and macOS are planned (docs/PLATFORMS.md).
+
 First public version, planned as 0.1.0.
 
 ### Added
