@@ -92,6 +92,9 @@ fn counters() -> PROCESS_MEMORY_COUNTERS_EX2 {
 }
 
 /// (private working set MB, as in Task Manager; commit MB)
+/// Private working set above which the playing engine trims itself (checked once a second).
+const TRIM_ABOVE_MB: f64 = 20.0;
+
 pub(crate) fn memory_mb_ws() -> (f64, f64) {
     let c = counters();
     (c.PrivateWorkingSetSize as f64 / 1048576.0, c.PrivateUsage as f64 / 1048576.0)
@@ -256,6 +259,7 @@ fn main_loop(
     let mut loops_seen = 0u64;
     let mut last_check = Instant::now() - Duration::from_secs(1);
     let mut last_stats = Instant::now();
+    let mut last_ws_check = Instant::now();
     let mut presented_at_stats = 0u64;
     let mut build_failures = 0u32;
     let mut retry_at = Instant::now();
@@ -359,6 +363,14 @@ fn main_loop(
         if trim_at.is_some_and(|t| Instant::now() >= t) {
             trim_working_set();
             trim_at = None;
+        }
+        // The GPU driver keeps adding pages for high-bitrate and long clips between loops
+        // (measured 35-80 MB without this), so cap the working set once a second while playing.
+        if !args.no_trim && engine.is_some() && last_ws_check.elapsed() >= Duration::from_secs(1) {
+            last_ws_check = Instant::now();
+            if memory_mb_ws().0 > TRIM_ABOVE_MB {
+                trim_working_set();
+            }
         }
 
         if last_stats.elapsed() >= Duration::from_secs(10) {
