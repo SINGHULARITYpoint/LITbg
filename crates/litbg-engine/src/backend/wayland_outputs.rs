@@ -164,6 +164,32 @@ pub struct Linux {
     problem: Option<String>,
     players: Vec<Player>,
     last_report: std::time::Instant,
+    /// Surfaces the pacer thread commits. See `spawn_pacer`.
+    paced: std::sync::Arc<std::sync::Mutex<Vec<wl_surface::WlSurface>>>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// waylandsink attaches its video as a *synchronized* sub-surface, so each new frame only becomes
+/// visible when the parent surface (ours) is committed. A thread commits the playing wallpaper
+/// surfaces about 60 times a second; an empty commit costs next to nothing.
+fn spawn_pacer(conn: Connection, paced: std::sync::Arc<std::sync::Mutex<Vec<wl_surface::WlSurface>>>, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    std::thread::Builder::new()
+        .name("pacer".into())
+        .stack_size(64 * 1024)
+        .spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_micros(16_667));
+                let list = paced.lock().map(|l| l.clone()).unwrap_or_default();
+                if list.is_empty() {
+                    continue;
+                }
+                for s in &list {
+                    s.commit();
+                }
+                let _ = conn.flush();
+            }
+        })
+        .expect("spawn pacer thread");
 }
 
 fn infos(state: &State) -> Vec<MonitorInfo> {
@@ -190,9 +216,26 @@ impl Linux {
                 if problem.is_none() && gst::ElementFactory::find("waylandsink").is_none() {
                     problem = Some("the GStreamer waylandsink plugin is missing (install gstreamer1.0-plugins-bad)".into());
                 }
-                Self { wl: Some(wl), monitors, problem, players: Vec::new(), last_report: std::time::Instant::now() }
+                let (paced, stop) = (Default::default(), std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
+                spawn_pacer(wl.conn.clone(), std::sync::Arc::clone(&paced), std::sync::Arc::clone(&stop));
+                Self { wl: Some(wl), monitors, problem, players: Vec::new(), last_report: std::time::Instant::now(), paced, stop }
             }
-            Err(e) => Self { wl: None, monitors: Vec::new(), problem: Some(problem.unwrap_or(e)), players: Vec::new(), last_report: std::time::Instant::now() },
+            Err(e) => Self {
+                wl: None,
+                monitors: Vec::new(),
+                problem: Some(problem.unwrap_or(e)),
+                players: Vec::new(),
+                last_report: std::time::Instant::now(),
+                paced: Default::default(),
+                stop: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            },
+        }
+    }
+
+    /// Points the pacer thread at the wallpapers that are currently playing.
+    fn sync_pacer(&self) {
+        if let Ok(mut l) = self.paced.lock() {
+            *l = self.players.iter().filter(|p| p.playing).map(|p| p.surface.clone()).collect();
         }
     }
 
@@ -317,6 +360,7 @@ impl Backend for Linux {
                 }
             }
         }
+        self.sync_pacer();
         match first_err {
             Some(e) if self.players.is_empty() => Err(e),
             _ => Ok(()),
@@ -334,6 +378,7 @@ impl Backend for Linux {
             }
         }
         wl.queue.roundtrip(&mut wl.state).map_err(|e| e.to_string())?;
+        let mut changed = false;
         let mut err = None;
         for p in &mut self.players {
             if wl.state.layers[p.idx].closed {
@@ -344,9 +389,8 @@ impl Backend for Linux {
             if want != p.playing {
                 let _ = p.pipeline.set_state(if want { gst::State::Playing } else { gst::State::Paused });
                 p.playing = want;
+                changed = true;
             }
-            // Test: nudge the parent so synchronized sub-surfaces apply their pending frame.
-            p.surface.commit();
             if let Some(bus) = p.pipeline.bus() {
                 while let Some(msg) = bus.pop() {
                     match msg.view() {
@@ -359,6 +403,9 @@ impl Backend for Linux {
                     }
                 }
             }
+        }
+        if changed {
+            self.sync_pacer();
         }
         match err {
             Some(e) => Err(e),
@@ -393,4 +440,16 @@ fn black_pixel(shm: &wl_shm::WlShm, qh: &QueueHandle<State>) -> Result<wl_buffer
     let buffer = pool.create_buffer(0, 1, 1, 4, wl_shm::Format::Argb8888, qh, ());
     pool.destroy();
     Ok(buffer)
+}
+
+impl Drop for Linux {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Ok(mut l) = self.paced.lock() {
+            l.clear();
+        }
+        for p in std::mem::take(&mut self.players) {
+            p.stop();
+        }
+    }
 }
