@@ -35,15 +35,16 @@ function renderStatus() {
   const s = status;
   const state = $("state");
   if (!s) {
-    state.textContent = "engine not running";
-    state.className = "pill";
+    $("state-text").textContent = "Engine not running";
+    state.className = "state";
     $("ram").textContent = "";
     return;
   }
-  const label = s.user_paused ? "paused" : s.paused ? "paused (hidden)" : "playing";
-  state.textContent = label;
-  state.className = "pill " + (s.paused || s.user_paused ? "paused" : "playing");
-  $("ram").textContent = `engine RAM ${s.ram_mb.toFixed(1)} MB`;
+  const label = s.user_paused ? "Paused" : s.paused ? "Paused, covered" : "Playing";
+  $("state-text").textContent = label;
+  state.className = "state " + (s.paused || s.user_paused ? "paused" : "playing");
+  $("ram").textContent = `${s.ram_mb.toFixed(1)} MB`;
+  $("ram").title = "Memory used by the wallpaper engine";
   $("pause").textContent = s.user_paused ? "Resume" : "Pause";
   $("maximized").checked = s.pause_on_maximized;
   $("battery").checked = s.pause_on_battery;
@@ -53,7 +54,7 @@ function renderStatus() {
   box.replaceChildren();
   const all = document.createElement("button");
   all.className = "monitor" + (selected === "*" ? " selected" : "");
-  all.innerHTML = `<div class="name">All screens</div><div class="what">${s.monitors.length} screen(s)</div>`;
+  all.innerHTML = `<div class="name">All screens</div><div class="what">${s.monitors.length === 1 ? "1 screen" : s.monitors.length + " screens"}</div>`;
   all.onclick = () => { selected = "*"; renderStatus(); renderLibrary(); };
   box.append(all);
   for (const m of s.monitors) {
@@ -64,7 +65,7 @@ function renderStatus() {
     name.innerHTML = `<span class="dot ${m.playing ? "on" : ""}"></span>Screen ${m.index}${m.primary ? " (main)" : ""}`;
     const res = document.createElement("div");
     res.className = "what";
-    res.textContent = `${m.width}×${m.height}`;
+    res.textContent = `${m.width} × ${m.height}`;
     const what = document.createElement("div");
     what.className = "what";
     what.textContent = m.path ? fileName(m.path) : "No wallpaper";
@@ -101,6 +102,12 @@ function renderLibrary() {
     } else {
       thumb.setAttribute("aria-label", "No preview image"); // the placeholder art is the CSS background
     }
+    if (active.has(item.path)) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = "On screen";
+      card.append(badge); // absolutely positioned over the thumbnail
+    }
     const meta = document.createElement("div");
     meta.className = "meta";
     const title = document.createElement("span");
@@ -108,7 +115,7 @@ function renderLibrary() {
     title.textContent = item.name;
     title.title = item.path;
     const size = document.createElement("span");
-    size.className = "muted small";
+    size.className = "size num";
     size.textContent = `${item.size_mb.toFixed(1)} MB`;
     meta.append(title, size);
     const remove = document.createElement("button");

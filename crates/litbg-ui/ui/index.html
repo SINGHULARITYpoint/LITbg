@@ -8,49 +8,57 @@
 </head>
 <body>
   <header>
-    <div class="brand"><img class="logo" src="assets/logo.png" alt=""><div><h1>LITbg</h1><span class="tag">Lightweight · Instant · Tauri · bg</span></div></div>
+    <div class="brand">
+      <img class="logo" src="assets/logo.png" alt="">
+      <h1>LITbg</h1>
+    </div>
     <div class="status">
-      <span id="state" class="pill">connecting…</span>
-      <span id="ram" class="muted"></span>
+      <span id="state" class="state" role="status"><i class="dot"></i><span id="state-text">Connecting</span></span>
+      <span id="ram" class="num"></span>
       <button id="pause" class="primary">Pause</button>
     </div>
   </header>
 
   <main>
-    <section>
+    <section aria-labelledby="h-screens">
       <div class="section-head">
-        <h2>Screens</h2>
-        <span class="muted">Pick a screen, then a video below. "All screens" shares one decoder.</span>
+        <h2 id="h-screens">Screens</h2>
+        <p class="hint">Choose where the next video goes.</p>
       </div>
       <div id="monitors" class="monitors"></div>
     </section>
 
-    <section>
+    <section aria-labelledby="h-library">
       <div class="section-head">
-        <h2>Library</h2>
+        <h2 id="h-library">Library</h2>
         <div class="actions">
-          <button id="add">Add videos…</button>
+          <button id="add">Add videos</button>
           <button id="import">Import from Lively</button>
         </div>
       </div>
       <div id="library" class="grid"></div>
-      <p id="empty" class="muted hidden">No videos yet. Add some, or import your Lively wallpapers.</p>
+      <div id="empty" class="empty hidden">
+        <p class="empty-title">No videos yet</p>
+        <p class="hint">Add a video file, or bring over the wallpapers you already use in Lively.</p>
+      </div>
     </section>
 
-    <section>
-      <h2>Settings</h2>
-      <div class="settings">
-        <label><input type="checkbox" id="maximized"> Pause a screen while a maximized window covers it</label>
-        <label><input type="checkbox" id="battery"> Pause on battery</label>
-        <label><input type="checkbox" id="autostart"> Start LITbg with Windows</label>
-        <label>Free all video memory after <input type="number" id="release" min="5" max="3600" step="5"> seconds paused</label>
+    <section aria-labelledby="h-settings">
+      <div class="section-head"><h2 id="h-settings">Settings</h2></div>
+      <div class="rows">
+        <label class="row"><span class="row-text">Pause a screen when a window covers it<small>Saves power while you work in a maximized app.</small></span><input type="checkbox" id="maximized" role="switch"></label>
+        <label class="row"><span class="row-text">Pause on battery<small>Resumes when the charger is back.</small></span><input type="checkbox" id="battery" role="switch"></label>
+        <label class="row"><span class="row-text">Start with Windows<small>Starts the wallpaper engine when you sign in.</small></span><input type="checkbox" id="autostart" role="switch"></label>
+        <label class="row"><span class="row-text">Free video memory after pausing<small>The engine drops to about 2 MB after this long.</small></span><span class="field"><input type="number" id="release" min="5" max="3600" step="5"><span class="num">sec</span></span></label>
       </div>
-      <p class="muted small">Closing this window frees all of its memory. The wallpaper keeps running; right-click the tray icon to pause or exit.</p>
-      <p><button id="quit" class="danger">Stop wallpaper engine</button></p>
+      <div class="foot">
+        <p class="hint">Closing this window frees its memory. The wallpaper keeps playing; use the tray icon to pause or exit.</p>
+        <button id="quit" class="danger">Stop engine</button>
+      </div>
     </section>
   </main>
 
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status"></div>
   <script src="app.js"></script>
 </body>
 </html>
