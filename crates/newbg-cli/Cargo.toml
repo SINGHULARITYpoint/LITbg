@@ -1,0 +1,14 @@
+[package]
+name = "newbg-cli"
+description = "Command-line control for the newBG wallpaper engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "newbg"
+path = "src/main.rs"
+
+[dependencies]
+newbg-ipc = { path = "../newbg-ipc" }

@@ -53,10 +53,10 @@ plus a benchmark script that compares it against Lively on the same clips. Detai
 Multi-monitor (span, duplicate, per-screen), DPI and hot-plug handling, the pause scheduler, tray icon,
 Lively library and settings import, crash-safe restore of the original wallpaper, auto-start.
 
-### Phase 2: IPC and CLI
+### Phase 2: IPC and CLI (done: named pipe + `newbg` CLI)
 Named-pipe protocol, `newbg-cli` with Lively's command names so existing scripts keep working.
 
-### Phase 3: Tauri control panel
+### Phase 3: Tauri control panel (done: `newbg-app`, exits fully on close; thumbnails for non-Lively videos still to do)
 Library grid with thumbnails, per-monitor assignment, playback settings, import (drag and drop, zip, URL).
 Must exit cleanly when closed so it costs 0 MB in the background.
 

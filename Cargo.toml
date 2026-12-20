@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/newbg-engine"]
+members = ["crates/newbg-engine", "crates/newbg-ipc", "crates/newbg-cli", "crates/newbg-ui"]
 
 [workspace.package]
 version = "0.0.1"

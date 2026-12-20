@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>newBG</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="logo">BG</span><h1>newBG</h1></div>
+    <div class="status">
+      <span id="state" class="pill">connecting…</span>
+      <span id="ram" class="muted"></span>
+      <button id="pause" class="primary">Pause</button>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <div class="section-head">
+        <h2>Screens</h2>
+        <span class="muted">Pick a screen, then a video below. "All screens" shares one decoder.</span>
+      </div>
+      <div id="monitors" class="monitors"></div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>Library</h2>
+        <div class="actions">
+          <button id="add">Add videos…</button>
+          <button id="import">Import from Lively</button>
+        </div>
+      </div>
+      <div id="library" class="grid"></div>
+      <p id="empty" class="muted hidden">No videos yet. Add some, or import your Lively wallpapers.</p>
+    </section>
+
+    <section>
+      <h2>Settings</h2>
+      <div class="settings">
+        <label><input type="checkbox" id="maximized"> Pause a screen while a maximized window covers it</label>
+        <label><input type="checkbox" id="battery"> Pause on battery</label>
+        <label><input type="checkbox" id="autostart"> Start newBG with Windows</label>
+        <label>Free all video memory after <input type="number" id="release" min="5" max="3600" step="5"> seconds paused</label>
+      </div>
+      <p class="muted small">Closing this window frees all of its memory. The wallpaper keeps running; right-click the tray icon to pause or exit.</p>
+      <p><button id="quit" class="danger">Stop wallpaper engine</button></p>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

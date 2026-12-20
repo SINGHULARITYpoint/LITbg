@@ -12,15 +12,29 @@ It has one goal: the smallest memory footprint of any animated wallpaper engine,
 
 ```powershell
 cargo build --release
-.\target\release\newbg-engine.exe --import-lively     # copy your Lively video wallpapers and layout
-.\target\release\newbg-engine.exe --list              # monitors and what each will play
-.\target\release\newbg-engine.exe                     # run (tray icon: right-click to pause or exit)
-.\target\release\newbg-engine.exe --autostart on      # start with Windows
+.\target\release\newbg-app.exe        # the app: starts the engine, pick videos per screen, settings
 ```
 
-Or play one file on every monitor: `newbg-engine.exe --video path\to\clip.mp4`.
-Settings live in `%APPDATA%\newBG\config.json` (imported videos are copied to `%APPDATA%\newBG\library`).
-Debug flags: `--config PATH`, `--no-pause`, `--no-trim`, `--no-tray`, `--duration SECS`.
+Three programs, all in `target\release`:
+
+| Program | What it is | RAM |
+|---|---|---|
+| `newbg-engine.exe` (0.4 MB) | Always-on engine. Tray icon: right-click to pause or exit. | ~14 MB playing 4K on two screens, ~2 MB paused |
+| `newbg-app.exe` (4.5 MB) | Tauri control panel. Only runs while its window is open. | ~85 MB while open (WebView2), 0 MB once closed |
+| `newbg.exe` (0.3 MB) | Command line, same command names as Lively's CLI | runs and exits |
+
+```powershell
+newbg start                                        # start the engine
+newbg import-lively                                # copy Lively's current video wallpapers and layout
+newbg setwp --file C:\clips\rain.mp4 --monitor 2   # one screen (1, 2, \\.\DISPLAY2) or * for all
+newbg closewp --monitor 2
+newbg pause | newbg play | newbg status | newbg quit
+newbg settings --pause-on-battery true --release-after 30
+```
+
+Settings live in `%APPDATA%\newBG\config.json`, videos added through the app or imported from Lively in
+`%APPDATA%\newBG\library`. Engine debug flags: `--config PATH`, `--video FILE`, `--no-pause`, `--no-trim`,
+`--no-tray`, `--duration SECS`, `--list`, `--autostart on|off`.
 
 ## How it stays light
 

@@ -36,6 +36,7 @@ struct Info {
     file_name: Option<String>,
     #[serde(default)]
     is_absolute_path: bool,
+    thumbnail: Option<String>,
 }
 
 /// Candidate Lively data folders, packaged (Store) install first.
@@ -106,6 +107,14 @@ pub fn import(library: &Path) -> Result<(Config, Vec<String>), String> {
         if !dest.exists() {
             std::fs::create_dir_all(library).map_err(|e| format!("{}: {e}", library.display()))?;
             std::fs::copy(&path, &dest).map_err(|e| format!("copy {}: {e}", path.display()))?;
+        }
+        // Keep Lively's preview image next to the video (<stem>.jpg) for the app's library view.
+        if let (Some(thumb), Some(stem)) = (info.thumbnail.as_ref(), dest.file_stem()) {
+            let src = folder.join(thumb);
+            let to = library.join(format!("{}.jpg", stem.to_string_lossy()));
+            if src.exists() && !to.exists() {
+                let _ = std::fs::copy(&src, &to);
+            }
         }
         report.push(format!("{device}: \"{title}\" -> {}", dest.display()));
         cfg.wallpapers.push(Assignment { monitor: device, path: dest });

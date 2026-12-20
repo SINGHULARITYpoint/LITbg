@@ -78,6 +78,16 @@ impl Engine {
         Ok(Self { groups })
     }
 
+    /// Device names of monitors currently showing frames.
+    pub fn visible_devices(&self) -> Vec<String> {
+        self.groups
+            .iter()
+            .flat_map(|g| g.surfaces.iter())
+            .filter(|s| !s.covered)
+            .map(|s| s.monitor.device.clone())
+            .collect()
+    }
+
     pub fn loops(&self) -> u64 {
         self.groups.iter().map(|g| g.decoder.loops).sum()
     }
