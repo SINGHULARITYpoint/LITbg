@@ -1,15 +1,29 @@
-//! Linux backend, step one: find the screens through Wayland (`wl_output`). Drawing behind
-//! the desktop and decoding video are the next steps; until then wallpapers are stored and
-//! the control channel works, but nothing is drawn.
+//! Linux backend for Wayland compositors that offer `wlr-layer-shell` (Sway, Hyprland, KDE,
+//! and others; not GNOME). Each screen gets a layer surface on the background layer, and a
+//! GStreamer `playbin` with a `waylandsink` draws the video into it: the GPU decodes when
+//! the driver supports it, and the frames reach the compositor as shared buffers or dmabufs.
 
-use std::path::PathBuf;
+use std::ffi::c_void;
+use std::path::{Path, PathBuf};
 
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use gstreamer_video as gst_video;
+use gstreamer_video::prelude::*;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::{wl_output, wl_registry};
-use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
+use wayland_client::protocol::{wl_compositor, wl_output, wl_registry, wl_surface};
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::{self, ZwlrLayerShellV1};
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{self, Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1};
 
 use super::Backend;
 use crate::shared::MonitorInfo;
+
+#[link(name = "gstwayland-1.0")]
+unsafe extern "C" {
+    /// From gst-plugins-bad's libgstwayland: wraps a `wl_display` so `waylandsink` can share it.
+    fn gst_wl_display_handle_context_new(display: *mut c_void) -> *mut gst::ffi::GstContext;
+}
 
 #[derive(Default, Debug)]
 struct Out {
@@ -21,8 +35,17 @@ struct Out {
 }
 
 #[derive(Default)]
+struct LayerInfo {
+    width: u32,
+    height: u32,
+    configured: bool,
+    closed: bool,
+}
+
+#[derive(Default)]
 struct State {
     outs: Vec<(wl_output::WlOutput, Out)>,
+    layers: Vec<LayerInfo>,
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
@@ -49,7 +72,62 @@ impl Dispatch<wl_output::WlOutput, ()> for State {
     }
 }
 
-fn discover() -> Result<Vec<MonitorInfo>, String> {
+impl Dispatch<wl_compositor::WlCompositor, ()> for State {
+    fn event(_: &mut Self, _: &wl_compositor::WlCompositor, _: wl_compositor::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<wl_surface::WlSurface, ()> for State {
+    fn event(_: &mut Self, _: &wl_surface::WlSurface, _: wl_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<ZwlrLayerShellV1, ()> for State {
+    fn event(_: &mut Self, _: &ZwlrLayerShellV1, _: zwlr_layer_shell_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<ZwlrLayerSurfaceV1, usize> for State {
+    fn event(state: &mut Self, proxy: &ZwlrLayerSurfaceV1, event: zwlr_layer_surface_v1::Event, idx: &usize, _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            zwlr_layer_surface_v1::Event::Configure { serial, width, height } => {
+                proxy.ack_configure(serial);
+                let l = &mut state.layers[*idx];
+                l.width = width;
+                l.height = height;
+                l.configured = true;
+            }
+            zwlr_layer_surface_v1::Event::Closed => state.layers[*idx].closed = true,
+            _ => {}
+        }
+    }
+}
+
+/// One playing screen.
+struct Player {
+    device: String,
+    path: PathBuf,
+    layer: ZwlrLayerSurfaceV1,
+    surface: wl_surface::WlSurface,
+    idx: usize,
+    pipeline: gst::Element,
+    playing: bool,
+}
+
+impl Player {
+    fn stop(self) {
+        let _ = self.pipeline.set_state(gst::State::Null);
+        self.layer.destroy();
+        self.surface.destroy();
+    }
+}
+
+struct Wayland {
+    conn: Connection,
+    queue: EventQueue<State>,
+    state: State,
+    compositor: wl_compositor::WlCompositor,
+    layer_shell: ZwlrLayerShellV1,
+}
+
+fn connect() -> Result<Wayland, String> {
     let conn = Connection::connect_to_env().map_err(|e| format!("no Wayland display ({e})"))?;
     let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
@@ -60,12 +138,26 @@ fn discover() -> Result<Vec<MonitorInfo>, String> {
             state.outs.push((out, Out::default()));
         }
     }
+    let compositor = globals.bind::<wl_compositor::WlCompositor, _, _>(&qh, 4..=6, ()).map_err(|e| format!("no wl_compositor ({e})"))?;
+    let layer_shell = globals
+        .bind::<ZwlrLayerShellV1, _, _>(&qh, 1..=4, ())
+        .map_err(|_| "this compositor has no wlr-layer-shell (GNOME needs a different approach)".to_string())?;
     // One round trip binds the outputs, a second delivers their properties.
     queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
     queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
+    Ok(Wayland { conn, queue, state, compositor, layer_shell })
+}
 
+pub struct Linux {
+    wl: Option<Wayland>,
+    monitors: Vec<MonitorInfo>,
+    problem: Option<String>,
+    players: Vec<Player>,
+}
+
+fn infos(state: &State) -> Vec<MonitorInfo> {
     let primary = state.outs.iter().position(|(_, o)| o.x == 0 && o.y == 0).unwrap_or(0);
-    Ok(state
+    state
         .outs
         .iter()
         .enumerate()
@@ -75,20 +167,103 @@ fn discover() -> Result<Vec<MonitorInfo>, String> {
             height: o.height.max(0) as u32,
             primary: i == primary,
         })
-        .collect())
-}
-
-pub struct Linux {
-    monitors: Vec<MonitorInfo>,
-    problem: Option<String>,
+        .collect()
 }
 
 impl Linux {
     pub fn new() -> Self {
-        match discover() {
-            Ok(monitors) => Self { monitors, problem: None },
-            Err(e) => Self { monitors: Vec::new(), problem: Some(e) },
+        let mut problem = gst::init().err().map(|e| format!("GStreamer failed to start ({e})"));
+        match connect() {
+            Ok(wl) => {
+                let monitors = infos(&wl.state);
+                if problem.is_none() && gst::ElementFactory::find("waylandsink").is_none() {
+                    problem = Some("the GStreamer waylandsink plugin is missing (install gstreamer1.0-plugins-bad)".into());
+                }
+                Self { wl: Some(wl), monitors, problem, players: Vec::new() }
+            }
+            Err(e) => Self { wl: None, monitors: Vec::new(), problem: Some(problem.unwrap_or(e)), players: Vec::new() },
         }
+    }
+
+    fn display_ptr(&self) -> Option<usize> {
+        self.wl.as_ref().map(|w| w.conn.backend().display_ptr() as usize)
+    }
+
+    fn start_player(&mut self, device: &str, path: &Path) -> Result<Player, String> {
+        let display = self.display_ptr().ok_or("no Wayland connection")?;
+        let wl = self.wl.as_mut().ok_or("no Wayland connection")?;
+        let qh = wl.queue.handle();
+        let output = wl
+            .state
+            .outs
+            .iter()
+            .enumerate()
+            .find(|(i, (_, o))| o.name.clone().unwrap_or_else(|| format!("output-{}", i + 1)) == device)
+            .map(|(_, (out, _))| out.clone())
+            .ok_or_else(|| format!("screen {device} is gone"))?;
+
+        let surface = wl.compositor.create_surface(&qh, ());
+        let idx = wl.state.layers.len();
+        wl.state.layers.push(LayerInfo::default());
+        let layer = wl.layer_shell.get_layer_surface(&surface, Some(&output), zwlr_layer_shell_v1::Layer::Background, "litbg".into(), &qh, idx);
+        layer.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
+        layer.set_exclusive_zone(-1);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.set_size(0, 0);
+        surface.commit();
+        for _ in 0..20 {
+            wl.queue.roundtrip(&mut wl.state).map_err(|e| e.to_string())?;
+            if wl.state.layers[idx].configured {
+                break;
+            }
+        }
+        let (w, h) = (wl.state.layers[idx].width as i32, wl.state.layers[idx].height as i32);
+        if !wl.state.layers[idx].configured {
+            return Err("the compositor never configured the wallpaper surface".into());
+        }
+        eprintln!("surface: {device} {w}x{h} (layer-shell, background)");
+
+        let uri = gst::glib::filename_to_uri(path, None).map_err(|e| format!("{}: {e}", path.display()))?;
+        let sink = gst::ElementFactory::make("waylandsink").build().map_err(|e| e.to_string())?;
+        let audio = gst::ElementFactory::make("fakesink").build().map_err(|e| e.to_string())?;
+        let pipeline = gst::ElementFactory::make("playbin")
+            .property("uri", uri.as_str())
+            .property("video-sink", &sink)
+            .property("audio-sink", &audio)
+            .build()
+            .map_err(|e| e.to_string())?;
+        // Video only: no audio decoder, which is a good part of the memory saving.
+        pipeline.set_property_from_str("flags", "video");
+
+        let surface_ptr = surface.id().as_ptr() as usize;
+        let bus = pipeline.bus().ok_or("no GStreamer bus")?;
+        bus.set_sync_handler(move |_, msg| {
+            use gst::MessageView;
+            match msg.view() {
+                MessageView::NeedContext(nc) if nc.context_type() == "GstWlDisplayHandleContextType" => {
+                    if let Some(el) = msg.src().and_then(|s| s.downcast_ref::<gst::Element>()) {
+                        // SAFETY: the display outlives the pipeline; the context takes its own reference.
+                        let ctx = unsafe {
+                            let raw = gst_wl_display_handle_context_new(display as *mut c_void);
+                            <gst::Context as gst::glib::translate::FromGlibPtrFull<_>>::from_glib_full(raw)
+                        };
+                        el.set_context(&ctx);
+                    }
+                    gst::BusSyncReply::Drop
+                }
+                _ if gst_video::is_video_overlay_prepare_window_handle_message(msg) => {
+                    if let Some(ov) = msg.src().and_then(|s| s.clone().dynamic_cast::<gst_video::VideoOverlay>().ok()) {
+                        // SAFETY: `surface_ptr` is the live wl_surface of this wallpaper.
+                        unsafe { ov.set_window_handle(surface_ptr) };
+                        let _ = ov.set_render_rectangle(0, 0, w, h);
+                    }
+                    gst::BusSyncReply::Drop
+                }
+                _ => gst::BusSyncReply::Pass,
+            }
+        });
+        pipeline.set_state(gst::State::Playing).map_err(|e| format!("could not play {}: {e}", path.display()))?;
+        Ok(Player { device: device.to_string(), path: path.to_path_buf(), layer, surface, idx, pipeline, playing: true })
     }
 }
 
@@ -97,24 +272,72 @@ impl Backend for Linux {
         "linux-wayland"
     }
     fn limitation(&self) -> Option<String> {
-        Some(match &self.problem {
-            Some(p) => format!("{p}. Wallpapers are stored, but nothing can be drawn"),
-            None => "Linux playback (layer-shell surface and hardware decoding) is not written yet: \
-                     screens are detected and settings are stored, but nothing is drawn"
-                .into(),
-        })
+        self.problem.as_ref().map(|p| format!("{p}. Wallpapers are stored, but nothing can be drawn"))
     }
     fn monitors(&self) -> Vec<MonitorInfo> {
-        // Screens are read once at start-up for now; hot-plug comes with the drawing code.
-        self.monitors.clone()
+        self.wl.as_ref().map(|w| infos(&w.state)).unwrap_or_else(|| self.monitors.clone())
     }
-    fn apply(&mut self, _plan: &[(String, PathBuf)]) -> Result<(), String> {
-        Ok(())
+    fn apply(&mut self, plan: &[(String, PathBuf)]) -> Result<(), String> {
+        if self.problem.is_some() || self.wl.is_none() {
+            return Ok(());
+        }
+        // Keep screens whose video did not change, stop the rest, start what is new.
+        let (keep, stop): (Vec<Player>, Vec<Player>) = std::mem::take(&mut self.players)
+            .into_iter()
+            .partition(|p| plan.iter().any(|(d, path)| *d == p.device && *path == p.path));
+        stop.into_iter().for_each(Player::stop);
+        self.players = keep;
+        let mut first_err = None;
+        for (device, path) in plan {
+            if self.players.iter().any(|p| &p.device == device) {
+                continue;
+            }
+            match self.start_player(device, path) {
+                Ok(p) => self.players.push(p),
+                Err(e) => {
+                    eprintln!("{device}: {e}");
+                    first_err.get_or_insert(e);
+                }
+            }
+        }
+        match first_err {
+            Some(e) if self.players.is_empty() => Err(e),
+            _ => Ok(()),
+        }
     }
-    fn tick(&mut self, _paused: bool) -> Result<(), String> {
-        Ok(())
+    fn tick(&mut self, paused: bool) -> Result<(), String> {
+        let Some(wl) = self.wl.as_mut() else { return Ok(()) };
+        wl.queue.roundtrip(&mut wl.state).map_err(|e| e.to_string())?;
+        let mut err = None;
+        for p in &mut self.players {
+            if wl.state.layers[p.idx].closed {
+                err = Some(format!("{}: the compositor removed the wallpaper surface (screen unplugged?)", p.device));
+                continue;
+            }
+            let want = !paused;
+            if want != p.playing {
+                let _ = p.pipeline.set_state(if want { gst::State::Playing } else { gst::State::Paused });
+                p.playing = want;
+            }
+            if let Some(bus) = p.pipeline.bus() {
+                while let Some(msg) = bus.pop() {
+                    match msg.view() {
+                        gst::MessageView::Eos(_) => {
+                            // Loop by seeking: the decoder stays alive.
+                            let _ = p.pipeline.seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT, gst::ClockTime::ZERO);
+                        }
+                        gst::MessageView::Error(e) => err = Some(format!("{}: {} ({:?})", p.device, e.error(), e.debug())),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        match err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
     fn visible_devices(&self) -> Vec<String> {
-        Vec::new()
+        self.players.iter().filter(|p| p.playing).map(|p| p.device.clone()).collect()
     }
 }

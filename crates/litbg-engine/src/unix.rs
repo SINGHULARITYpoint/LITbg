@@ -161,6 +161,7 @@ pub fn main() {
     if let Some(note) = backend.limitation() {
         eprintln!("note: {note}");
     }
+    REBUILD.store(true, Ordering::SeqCst); // start playback for what is assigned
     run(&args, cfg, &cfg_path, video, rx, &mut monitors, backend);
     let _ = std::fs::remove_file(litbg_ipc::socket_path());
     eprintln!("stopped");
