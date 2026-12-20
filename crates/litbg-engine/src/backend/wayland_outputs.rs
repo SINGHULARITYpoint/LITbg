@@ -163,6 +163,7 @@ pub struct Linux {
     monitors: Vec<MonitorInfo>,
     problem: Option<String>,
     players: Vec<Player>,
+    last_report: std::time::Instant,
 }
 
 fn infos(state: &State) -> Vec<MonitorInfo> {
@@ -189,9 +190,9 @@ impl Linux {
                 if problem.is_none() && gst::ElementFactory::find("waylandsink").is_none() {
                     problem = Some("the GStreamer waylandsink plugin is missing (install gstreamer1.0-plugins-bad)".into());
                 }
-                Self { wl: Some(wl), monitors, problem, players: Vec::new() }
+                Self { wl: Some(wl), monitors, problem, players: Vec::new(), last_report: std::time::Instant::now() }
             }
-            Err(e) => Self { wl: None, monitors: Vec::new(), problem: Some(problem.unwrap_or(e)), players: Vec::new() },
+            Err(e) => Self { wl: None, monitors: Vec::new(), problem: Some(problem.unwrap_or(e)), players: Vec::new(), last_report: std::time::Instant::now() },
         }
     }
 
@@ -323,6 +324,15 @@ impl Backend for Linux {
     }
     fn tick(&mut self, paused: bool) -> Result<(), String> {
         let Some(wl) = self.wl.as_mut() else { return Ok(()) };
+        let report = self.last_report.elapsed() >= std::time::Duration::from_secs(5);
+        if report {
+            self.last_report = std::time::Instant::now();
+            for p in &self.players {
+                let pos = p.pipeline.query_position::<gst::ClockTime>().map(|t| t.mseconds()).unwrap_or(0);
+                let (_, cur, _) = p.pipeline.state(gst::ClockTime::ZERO);
+                eprintln!("{}: {:?} position {} ms", p.device, cur, pos);
+            }
+        }
         wl.queue.roundtrip(&mut wl.state).map_err(|e| e.to_string())?;
         let mut err = None;
         for p in &mut self.players {
