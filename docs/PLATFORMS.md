@@ -5,14 +5,16 @@ LITbg 1.0 will not ship until it works on Windows, Linux and macOS. This is wher
 | | Windows 10/11 | Linux | macOS |
 |---|---|---|---|
 | Control app (Tauri) | works | builds in CI, untested | builds in CI, untested |
-| `litbg` command line | works | builds in CI, untested against an engine | builds in CI, untested against an engine |
-| Control socket (engine side) | named pipe, works | not written | not written |
-| Wallpaper engine | **works** | **not written** | **not written** |
+| `litbg` command line | works | drives a real engine in CI | drives a real engine in CI |
+| Control socket (engine side) | named pipe, works | Unix socket, works (tested in CI) | Unix socket, works (tested in CI) |
+| Engine starts, stores settings, answers commands | works | works | works |
+| Finds screens | works | works on Wayland (not yet tested on a real desktop) | not written |
+| Draws video behind the desktop | **works** | **not written** | **not written** |
 | Memory and speed measured | yes ([BENCHMARKS.md](BENCHMARKS.md)) | no | no |
 
 "Builds in CI" means every push compiles that platform and runs the tests, so we find out as soon as something breaks.
-It does not mean it runs correctly there, because nobody has run it on a real Linux or macOS desktop yet.
-On those systems `litbg-engine` currently prints that it is unsupported and exits with code 2.
+The engine and CLI test in CI runs headless, so it proves the control channel and settings, not drawing. Nobody has run LITbg on a real Linux or macOS desktop yet.
+On Linux and macOS the engine now starts, keeps your settings and answers `litbg` and app commands, but it cannot draw or play video yet, so no wallpaper appears. It says so when it starts.
 
 ## What the Windows engine uses, and what each platform needs instead
 
@@ -29,11 +31,10 @@ On those systems `litbg-engine` currently prints that it is unsupported and exit
 
 ## Order of work
 
-1. **Done:** the engine, CLI, IPC and app crates compile on all three systems; CI runs on all three; the IPC client speaks Unix sockets.
-2. **Next:** split the Windows engine into a small `platform` interface (surface, decoder, power and window events) so another
-   backend can be added without touching the pause rules, config and IPC server, which are already platform-neutral in spirit.
-3. **Linux first** (easiest to test, widest range of hardware), starting with Wayland on KDE or Sway, then X11, then GNOME.
-4. **macOS second.**
+1. **Done:** everything compiles on all three systems and CI runs on all three. The engine is split into shared parts (config, commands, pause state, the `Backend` interface) and platform parts, and on Linux and macOS it already serves the control socket.
+2. **Next (Linux):** the Wayland backend that draws behind the desktop (`wlr-layer-shell`) and decodes on the GPU. This needs a real Linux desktop to develop against; the WSL test setup has no layer-shell and no GPU decode.
+3. After Wayland on KDE or Sway: X11, then GNOME.
+4. macOS after Linux.
 5. **Release gate for 1.0:** each platform needs the same nine-video benchmark from [BENCHMARKS.md](BENCHMARKS.md) on real
    hardware, a person confirming the wallpaper really sits behind the icons, and the pause rules checked by hand.
 

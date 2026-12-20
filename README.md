@@ -41,7 +41,7 @@
 > HTML wallpapers are not supported yet. See [Status](#status).
 >
 > **Windows only for now.** Linux and macOS are planned and 1.0 will not ship until all three work. Today the code builds on all three in CI,
-> but the wallpaper engine itself only runs on Windows. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
+> but only the Windows engine can draw a wallpaper today. The Linux and macOS engines start and take commands but draw nothing yet. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ## Why
 
