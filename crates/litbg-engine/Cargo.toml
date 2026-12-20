@@ -45,4 +45,8 @@ windows = { version = "0.61", features = [
 ctrlc = { version = "3", features = ["termination"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-wayland-client = "0.31"
+wayland-client = { version = "0.31", features = ["system"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols = { version = "0.32", features = ["client"] }
+gstreamer = "0.24"
+gstreamer-video = "0.24"
