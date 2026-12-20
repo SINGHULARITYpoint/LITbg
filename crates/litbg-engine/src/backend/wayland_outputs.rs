@@ -345,6 +345,8 @@ impl Backend for Linux {
                 let _ = p.pipeline.set_state(if want { gst::State::Playing } else { gst::State::Paused });
                 p.playing = want;
             }
+            // Test: nudge the parent so synchronized sub-surfaces apply their pending frame.
+            p.surface.commit();
             if let Some(bus) = p.pipeline.bus() {
                 while let Some(msg) = bus.pop() {
                     match msg.view() {
