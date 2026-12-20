@@ -11,10 +11,13 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(windows)]
 mod commands;
-#[cfg(windows)]
 mod config;
+mod shared;
+mod state;
+
+pub use state::{QUIT, REBUILD};
+
 #[cfg(windows)]
 mod control;
 #[cfg(windows)]
@@ -36,7 +39,13 @@ mod surface;
 include!("run.rs");
 
 #[cfg(not(windows))]
+mod backend;
+#[cfg(not(windows))]
+mod unix;
+#[cfg(not(windows))]
+use unix::memory_mb_ws;
+
+#[cfg(not(windows))]
 fn main() {
-    eprintln!("litbg-engine only runs on Windows so far. Linux and macOS support is planned (see docs/PLATFORMS.md).");
-    std::process::exit(2);
+    unix::main();
 }

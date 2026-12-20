@@ -6,8 +6,8 @@ use std::sync::atomic::Ordering;
 use litbg_ipc::{MonitorStatus, Request, Response, Status};
 
 use crate::config::{Assignment, Config};
-use crate::desktop::Monitor;
-use crate::engine::{self, Engine};
+use crate::shared::MonitorInfo as Monitor;
+use crate::shared;
 
 pub const VIDEO_EXTS: &[&str] = &["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv"];
 
@@ -16,7 +16,8 @@ pub struct Ctx<'a> {
     pub cfg_path: &'a Path,
     pub video_override: &'a mut Option<PathBuf>,
     pub monitors: &'a [Monitor],
-    pub engine: Option<&'a Engine>,
+    /// Device names of monitors currently showing frames.
+    pub visible: Vec<String>,
     pub idle: bool,
 }
 
@@ -59,26 +60,26 @@ fn save(ctx: &Ctx) -> Result<(), String> {
 }
 
 pub fn status(ctx: &Ctx) -> Status {
-    let plan = engine::plan(ctx.cfg, ctx.video_override.as_ref(), ctx.monitors);
-    let visible = ctx.engine.map(|e| e.visible_devices()).unwrap_or_default();
+    let plan = shared::plan(ctx.cfg, ctx.video_override.as_ref(), ctx.monitors);
+    let visible = &ctx.visible;
     let (ram_mb, _) = crate::memory_mb_ws();
     Status {
         version: env!("CARGO_PKG_VERSION").into(),
-        user_paused: crate::control::USER_PAUSED.load(Ordering::SeqCst),
+        user_paused: crate::state::USER_PAUSED.load(Ordering::SeqCst),
         paused: ctx.idle,
         monitors: ctx
             .monitors
             .iter()
             .enumerate()
             .map(|(i, m)| {
-                let (width, height) = m.size();
+                let (width, height) = (m.width, m.height);
                 MonitorStatus {
                     index: i + 1,
                     device: m.device.clone(),
                     width,
                     height,
                     primary: m.primary,
-                    path: plan.iter().find(|(pm, _)| pm.device == m.device).map(|(_, p)| p.clone()),
+                    path: plan.iter().find(|(pd, _)| *pd == m.device).map(|(_, p)| p.clone()),
                     playing: !ctx.idle && visible.contains(&m.device),
                 }
             })
@@ -139,11 +140,11 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, bool) {
             }
         }
         Request::Pause => {
-            crate::control::USER_PAUSED.store(true, Ordering::SeqCst);
+            crate::state::USER_PAUSED.store(true, Ordering::SeqCst);
             (Response::ok(), false)
         }
         Request::Resume => {
-            crate::control::USER_PAUSED.store(false, Ordering::SeqCst);
+            crate::state::USER_PAUSED.store(false, Ordering::SeqCst);
             (Response::ok(), false)
         }
         Request::SetSettings { pause_on_maximized, pause_on_battery, release_after_secs } => {
@@ -161,7 +162,7 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, bool) {
                 Err(e) => (Response::err(e), false),
             }
         }
-        Request::ImportLively => match crate::lively::import(&library_dir(ctx.cfg_path)) {
+        Request::ImportLively => match import_lively(ctx.cfg_path) {
             Ok((imported, report)) => {
                 *ctx.video_override = None;
                 ctx.cfg.wallpapers = imported.wallpapers;
@@ -183,8 +184,18 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, bool) {
             None => (Response::err(format!("could not read {}", ctx.cfg_path.display())), false),
         },
         Request::Quit => {
-            crate::QUIT.store(true, Ordering::SeqCst);
+            crate::state::QUIT.store(true, Ordering::SeqCst);
             (Response::ok(), false)
         }
     }
+}
+
+#[cfg(windows)]
+fn import_lively(cfg_path: &Path) -> Result<(Config, Vec<String>), String> {
+    crate::lively::import(&library_dir(cfg_path))
+}
+
+#[cfg(not(windows))]
+fn import_lively(_cfg_path: &Path) -> Result<(Config, Vec<String>), String> {
+    Err("Lively Wallpaper only exists on Windows, so there is nothing to import".into())
 }

@@ -10,7 +10,7 @@ fn yes() -> bool {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Assignment {
-    /// GDI device name such as `\\.\DISPLAY2`, or `*` for every monitor.
+    /// Screen name such as `\\.\DISPLAY2` (Windows) or `DP-1` (Linux), or `*` for every monitor.
     pub monitor: String,
     pub path: PathBuf,
 }
@@ -44,15 +44,29 @@ impl Default for Config {
     }
 }
 
+/// Where settings live: `%APPDATA%\LITbg`, `~/Library/Application Support/LITbg` or `$XDG_CONFIG_HOME/litbg`.
 pub fn default_path() -> PathBuf {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    let dir = base.join("LITbg");
-    // Before launch this project was called "newBG": carry its settings and library over once.
-    let old = base.join("newBG");
-    if !dir.exists() && old.exists() {
-        let _ = std::fs::rename(&old, &dir);
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        let dir = base.join("LITbg");
+        // Before launch this project was called "newBG": carry its settings and library over once.
+        let old = base.join("newBG");
+        if !dir.exists() && old.exists() {
+            let _ = std::fs::rename(&old, &dir);
+        }
+        dir.join("config.json")
     }
-    dir.join("config.json")
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        if cfg!(target_os = "macos") {
+            home.join("Library/Application Support/LITbg/config.json")
+        } else {
+            let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+            base.join("litbg/config.json")
+        }
+    }
 }
 
 impl Config {

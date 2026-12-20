@@ -37,14 +37,31 @@ jobs:
         run: cargo clippy --release --workspace
       - name: Unit tests
         run: cargo test --release --workspace
-      # The engine is Windows-only for now: on Linux and macOS it must build and say so, not crash.
-      - name: Engine says it is unsupported (Linux, macOS)
+      # Linux and macOS: the engine starts, serves the control socket, and the CLI can drive it.
+      - name: Engine and CLI talk to each other (Linux, macOS)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          set +e
-          ./target/release/litbg-engine
-          test $? -eq 2
+          set -e
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/cfg" XDG_RUNTIME_DIR="$RUNNER_TEMP/run" HOME="$RUNNER_TEMP/home"
+          mkdir -p "$XDG_CONFIG_HOME" "$XDG_RUNTIME_DIR" "$HOME"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          ./target/release/litbg-engine > engine.log 2>&1 &
+          engine=$!
+          for i in $(seq 1 50); do ./target/release/litbg status >/dev/null 2>&1 && break; sleep 0.2; done
+          ./target/release/litbg status
+          ./target/release/litbg pause
+          ./target/release/litbg status | grep -qi "paused"
+          ./target/release/litbg play
+          touch "$RUNNER_TEMP/clip.mp4"
+          ./target/release/litbg setwp --file "$RUNNER_TEMP/clip.mp4"
+          grep -q clip.mp4 "$XDG_CONFIG_HOME/litbg/config.json"
+          ./target/release/litbg settings --release-after 30
+          ./target/release/litbg status | grep -q "release after: 30s"
+          ./target/release/litbg quit
+          wait $engine
+          cat engine.log
+          test ! -e "$XDG_RUNTIME_DIR/litbg.sock"
       - name: CLI reports "not running" instead of failing oddly
         shell: bash
         run: |

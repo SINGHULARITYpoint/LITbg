@@ -1,0 +1,216 @@
+//! Linux and macOS entry point: the same control channel, config and commands as Windows,
+//! over a Unix socket. Screen discovery and playback come from the platform backend in
+//! `backend`; where there is none yet the engine still runs and reports why nothing plays.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, Instant};
+
+use litbg_ipc::{Request, Response};
+
+use crate::backend;
+use crate::commands;
+use crate::config::{self, Config};
+use crate::shared::{self, MonitorInfo};
+use crate::state::{QUIT, REBUILD};
+
+pub struct Incoming {
+    pub req: Request,
+    pub reply: Sender<Response>,
+}
+
+#[derive(Default)]
+struct Args {
+    video: Option<PathBuf>,
+    config: Option<PathBuf>,
+    list: bool,
+    duration: Option<Duration>,
+}
+
+fn parse_args() -> Args {
+    let mut a = Args::default();
+    let mut it = std::env::args().skip(1);
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--video" => a.video = it.next().map(PathBuf::from),
+            "--config" => a.config = it.next().map(PathBuf::from),
+            "--list" => a.list = true,
+            "--duration" => a.duration = it.next().and_then(|s| s.parse().ok()).map(Duration::from_secs),
+            // Windows-only switches are accepted and ignored so one command line works everywhere.
+            "--no-pause" | "--no-trim" | "--no-tray" | "--import-lively" => {}
+            "--autostart" => {
+                it.next();
+            }
+            other => eprintln!("ignoring unknown argument {other}"),
+        }
+    }
+    a
+}
+
+/// Resident memory that belongs to this process alone, in MB (Linux: anonymous pages).
+pub(crate) fn memory_mb_ws() -> (f64, f64) {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let kb = |key: &str| {
+            status
+                .lines()
+                .find(|l| l.starts_with(key))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|v| v.parse::<f64>().ok())
+                .unwrap_or(0.0)
+        };
+        (kb("RssAnon:") / 1024.0, kb("VmSize:") / 1024.0)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        (0.0, 0.0)
+    }
+}
+
+
+fn serve(stream: UnixStream, tx: &Sender<Incoming>) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut line = String::new();
+    let resp = match BufReader::new(&stream).read_line(&mut line) {
+        Ok(0) | Err(_) => return,
+        Ok(_) => match serde_json::from_str::<Request>(line.trim()) {
+            Err(e) => Response::err(format!("bad request: {e}")),
+            Ok(req) => {
+                let (rtx, rrx) = mpsc::channel();
+                if tx.send(Incoming { req, reply: rtx }).is_err() {
+                    Response::err("engine is shutting down")
+                } else {
+                    rrx.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| Response::err("engine timed out"))
+                }
+            }
+        },
+    };
+    let mut out = serde_json::to_string(&resp).unwrap_or_else(|_| "{\"ok\":false}".into());
+    out.push('\n');
+    let mut s = &stream;
+    let _ = s.write_all(out.as_bytes());
+}
+
+/// Binds the control socket, or returns `None` when another engine already owns it.
+fn bind_socket() -> std::io::Result<Option<UnixListener>> {
+    let path = litbg_ipc::socket_path();
+    if path.exists() {
+        if UnixStream::connect(&path).is_ok() {
+            return Ok(None);
+        }
+        let _ = std::fs::remove_file(&path); // left behind by a crashed engine
+    }
+    let listener = UnixListener::bind(&path)?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    Ok(Some(listener))
+}
+
+fn spawn_server(listener: UnixListener, tx: Sender<Incoming>) {
+    std::thread::Builder::new()
+        .name("ipc".into())
+        .spawn(move || {
+            for stream in listener.incoming().flatten() {
+                serve(stream, &tx);
+            }
+        })
+        .expect("spawn ipc thread");
+}
+
+pub fn main() {
+    let args = parse_args();
+    let cfg_path = args.config.clone().unwrap_or_else(config::default_path);
+    let cfg = Config::load(&cfg_path).unwrap_or_default();
+    let video = args.video.as_ref().and_then(|v| std::fs::canonicalize(v).ok());
+
+    let backend = backend::start();
+    let mut monitors = backend.monitors();
+
+    if args.list {
+        let plan = shared::plan(&cfg, video.as_ref(), &monitors);
+        println!("config: {}", cfg_path.display());
+        println!("backend: {}", backend.name());
+        for (i, m) in monitors.iter().enumerate() {
+            let assigned = plan.iter().find(|(d, _)| *d == m.device).map(|(_, p)| p.display().to_string());
+            println!("{} {} {}x{}{} -> {}", i + 1, m.device, m.width, m.height,
+                if m.primary { " primary" } else { "" }, assigned.unwrap_or_else(|| "(nothing)".into()));
+        }
+        return;
+    }
+
+    let listener = match bind_socket() {
+        Ok(Some(l)) => l,
+        Ok(None) => {
+            eprintln!("LITbg is already running");
+            return;
+        }
+        Err(e) => {
+            eprintln!("cannot create the control socket {}: {e}", litbg_ipc::socket_path().display());
+            std::process::exit(1);
+        }
+    };
+    let _ = ctrlc::set_handler(|| QUIT.store(true, Ordering::SeqCst));
+    let (tx, rx) = mpsc::channel();
+    spawn_server(listener, tx);
+
+    eprintln!("backend: {}", backend.name());
+    if let Some(note) = backend.limitation() {
+        eprintln!("note: {note}");
+    }
+    run(&args, cfg, &cfg_path, video, rx, &mut monitors, backend);
+    let _ = std::fs::remove_file(litbg_ipc::socket_path());
+    eprintln!("stopped");
+}
+
+fn run(
+    args: &Args,
+    mut cfg: Config,
+    cfg_path: &std::path::Path,
+    mut video: Option<PathBuf>,
+    rx: Receiver<Incoming>,
+    monitors: &mut Vec<MonitorInfo>,
+    mut backend: Box<dyn backend::Backend>,
+) {
+    let start = Instant::now();
+    let mut idle = true;
+    while !QUIT.load(Ordering::SeqCst) {
+        if args.duration.is_some_and(|d| start.elapsed() >= d) {
+            break;
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(inc) => {
+                let mut ctx = commands::Ctx {
+                    cfg: &mut cfg,
+                    cfg_path,
+                    video_override: &mut video,
+                    monitors,
+                    visible: backend.visible_devices(),
+                    idle,
+                };
+                let (resp, rebuild) = commands::handle(inc.req, &mut ctx);
+                if rebuild {
+                    REBUILD.store(true, Ordering::SeqCst);
+                }
+                let _ = inc.reply.send(resp);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        if REBUILD.swap(false, Ordering::SeqCst) {
+            *monitors = backend.monitors();
+            let plan = shared::plan(&cfg, video.as_ref(), monitors);
+            if let Err(e) = backend.apply(&plan) {
+                eprintln!("could not start playback: {e}");
+            }
+        }
+        let paused = crate::state::USER_PAUSED.load(Ordering::SeqCst);
+        if let Err(e) = backend.tick(paused) {
+            eprintln!("playback error: {e}");
+        }
+        idle = paused || backend.visible_devices().is_empty();
+    }
+}

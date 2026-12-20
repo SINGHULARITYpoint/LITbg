@@ -6,7 +6,6 @@ use std::rc::Rc;
 
 use windows::core::Result;
 
-use crate::config::Config;
 use crate::decoder::Decoder;
 use crate::desktop::{self, Monitor};
 use crate::gpu::{self, Gpu};
@@ -25,23 +24,14 @@ pub struct Engine {
     pub groups: Vec<Group>,
 }
 
-/// Which video each current monitor should show.
-pub fn plan(cfg: &Config, override_video: Option<&PathBuf>, monitors: &[Monitor]) -> Vec<(Monitor, PathBuf)> {
-    monitors
-        .iter()
-        .filter_map(|m| {
-            let path = override_video.cloned().or_else(|| cfg.video_for(&m.device).map(PathBuf::from))?;
-            Some((m.clone(), path))
-        })
-        .collect()
-}
-
 impl Engine {
-    pub fn build(plan: &[(Monitor, PathBuf)]) -> Result<Self> {
+    /// `plan` is (device name, video) from `core::plan`; `monitors` are the live Windows monitors.
+    pub fn build(plan: &[(String, PathBuf)], monitors: &[Monitor]) -> Result<Self> {
         let layout = desktop::find_layout()?;
         let mut gpus: Vec<Rc<Gpu>> = Vec::new();
         let mut groups: Vec<Group> = Vec::new();
-        for (mon, path) in plan {
+        for (device, path) in plan {
+            let Some(mon) = monitors.iter().find(|m| &m.device == device) else { continue };
             let adapter = gpu::adapter_for_monitor(mon.handle)?;
             let luid = gpu::adapter_luid(&adapter)?;
             let gpu = match gpus.iter().find(|g| g.luid == luid) {

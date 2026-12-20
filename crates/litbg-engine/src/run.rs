@@ -1,7 +1,7 @@
 // The Windows engine proper, included by main.rs. Other platforms are not supported yet.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -18,10 +18,13 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, Result, w};
 
 use config::Config;
+use shared::{MonitorInfo, plan as make_plan};
+
+fn infos(monitors: &[desktop::Monitor]) -> Vec<MonitorInfo> {
+    monitors.iter().map(|m| m.info()).collect()
+}
 use engine::Engine;
 
-pub static QUIT: AtomicBool = AtomicBool::new(false);
-pub static REBUILD: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "system" fn ctrl_handler(_: u32) -> BOOL {
     QUIT.store(true, Ordering::SeqCst);
@@ -173,11 +176,11 @@ fn run() -> Result<()> {
 
     if args.list {
         let mons = desktop::monitors();
-        let plan = engine::plan(&cfg, video.as_ref(), &mons);
+        let plan = make_plan(&cfg, video.as_ref(), &mons.iter().map(|m| m.info()).collect::<Vec<_>>());
         println!("config: {}", cfg_path.display());
         for (i, m) in mons.iter().enumerate() {
             let (w, h) = m.size();
-            let assigned = plan.iter().find(|(pm, _)| pm.device == m.device).map(|(_, p)| p.display().to_string());
+            let assigned = plan.iter().find(|(pd, _)| *pd == m.device).map(|(_, p)| p.display().to_string());
             println!("{} {} {w}x{h} at ({},{}){} -> {}", i + 1, m.device, m.rect.left, m.rect.top,
                 if m.primary { " primary" } else { "" }, assigned.unwrap_or_else(|| "(nothing)".into()));
         }
@@ -226,7 +229,7 @@ fn main_loop(
 ) -> Result<()> {
     let start = Instant::now();
     let mut monitors = desktop::monitors();
-    let mut plan = engine::plan(&cfg, video.as_ref(), &monitors);
+    let mut plan = make_plan(&cfg, video.as_ref(), &infos(&monitors));
     if plan.is_empty() {
         eprintln!("nothing assigned yet: use `litbg setwp`, the LITbg app, or --import-lively");
     }
@@ -254,8 +257,8 @@ fn main_loop(
                 cfg: &mut cfg,
                 cfg_path,
                 video_override: &mut video,
-                monitors: &monitors,
-                engine: engine.as_ref(),
+                monitors: &infos(&monitors),
+                visible: engine.as_ref().map(|e| e.visible_devices()).unwrap_or_default(),
                 idle,
             };
             let (resp, rebuild) = commands::handle(inc.req, &mut ctx);
@@ -270,7 +273,7 @@ fn main_loop(
             eprintln!("rebuilding (display, Explorer or settings changed)");
             engine = None;
             monitors = desktop::monitors();
-            plan = engine::plan(&cfg, video.as_ref(), &monitors);
+            plan = make_plan(&cfg, video.as_ref(), &infos(&monitors));
             retry_at = Instant::now() + Duration::from_millis(300);
         }
 
@@ -280,7 +283,7 @@ fn main_loop(
             all_covered = !args.no_pause
                 && match engine.as_mut() {
                     Some(e) => e.update_coverage(cfg.pause_on_maximized),
-                    None => plan.iter().all(|(m, _)| desktop::monitor_covered(m, HWND::default(), cfg.pause_on_maximized)),
+                    None => monitors.iter().filter(|m| plan.iter().any(|(d, _)| *d == m.device)).all(|m| desktop::monitor_covered(m, HWND::default(), cfg.pause_on_maximized)),
                 };
         } else if let Some(e) = engine.as_ref() {
             all_covered = !args.no_pause && e.groups.iter().all(|g| g.surfaces.iter().all(|s| s.covered));
@@ -308,7 +311,7 @@ fn main_loop(
                 eprintln!("resumed");
             }
             if engine.is_none() && Instant::now() >= retry_at && build_failures < 5 {
-                match Engine::build(&plan) {
+                match Engine::build(&plan, &monitors) {
                     Ok(e) => {
                         loops_seen = e.loops();
                         engine = Some(e);

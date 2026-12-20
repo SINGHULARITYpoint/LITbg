@@ -190,3 +190,10 @@ pub fn monitor_covered(mon: &Monitor, own: HWND, count_maximized: bool) -> bool 
         covers(&mon.rect) || (count_maximized && IsZoomed(fg).as_bool() && covers(&mon.work))
     }
 }
+
+impl Monitor {
+    pub fn info(&self) -> crate::shared::MonitorInfo {
+        let (width, height) = self.size();
+        crate::shared::MonitorInfo { device: self.device.clone(), width, height, primary: self.primary }
+    }
+}

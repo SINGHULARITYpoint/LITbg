@@ -12,9 +12,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Result, w};
 
-pub static USER_PAUSED: AtomicBool = AtomicBool::new(false);
-pub static LOCKED: AtomicBool = AtomicBool::new(false);
-pub static DISPLAY_OFF: AtomicBool = AtomicBool::new(false);
+pub use crate::state::{DISPLAY_OFF, LOCKED, USER_PAUSED};
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static TRAY_ENABLED: AtomicBool = AtomicBool::new(false);
 
