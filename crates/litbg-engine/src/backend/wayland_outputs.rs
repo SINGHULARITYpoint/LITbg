@@ -11,7 +11,8 @@ use gstreamer::prelude::*;
 use gstreamer_video as gst_video;
 use gstreamer_video::prelude::*;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::{wl_compositor, wl_output, wl_registry, wl_surface};
+use wayland_client::protocol::{wl_buffer, wl_compositor, wl_output, wl_registry, wl_shm, wl_shm_pool, wl_surface};
+use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::{self, ZwlrLayerShellV1};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{self, Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1};
@@ -106,6 +107,7 @@ struct Player {
     path: PathBuf,
     layer: ZwlrLayerSurfaceV1,
     surface: wl_surface::WlSurface,
+    viewport: wp_viewport::WpViewport,
     idx: usize,
     pipeline: gst::Element,
     playing: bool,
@@ -114,6 +116,7 @@ struct Player {
 impl Player {
     fn stop(self) {
         let _ = self.pipeline.set_state(gst::State::Null);
+        self.viewport.destroy();
         self.layer.destroy();
         self.surface.destroy();
     }
@@ -125,6 +128,8 @@ struct Wayland {
     state: State,
     compositor: wl_compositor::WlCompositor,
     layer_shell: ZwlrLayerShellV1,
+    viewporter: wp_viewporter::WpViewporter,
+    pixel: wl_buffer::WlBuffer,
 }
 
 fn connect() -> Result<Wayland, String> {
@@ -142,10 +147,15 @@ fn connect() -> Result<Wayland, String> {
     let layer_shell = globals
         .bind::<ZwlrLayerShellV1, _, _>(&qh, 1..=4, ())
         .map_err(|_| "this compositor has no wlr-layer-shell (GNOME needs a different approach)".to_string())?;
+    let viewporter = globals
+        .bind::<wp_viewporter::WpViewporter, _, _>(&qh, 1..=1, ())
+        .map_err(|_| "this compositor has no wp_viewporter".to_string())?;
+    let shm = globals.bind::<wl_shm::WlShm, _, _>(&qh, 1..=1, ()).map_err(|e| format!("no wl_shm ({e})"))?;
+    let pixel = black_pixel(&shm, &qh)?;
     // One round trip binds the outputs, a second delivers their properties.
     queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
     queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
-    Ok(Wayland { conn, queue, state, compositor, layer_shell })
+    Ok(Wayland { conn, queue, state, compositor, layer_shell, viewporter, pixel })
 }
 
 pub struct Linux {
@@ -221,6 +231,12 @@ impl Linux {
         if !wl.state.layers[idx].configured {
             return Err("the compositor never configured the wallpaper surface".into());
         }
+        // Map the wallpaper surface: one black pixel stretched over the screen.
+        let viewport = wl.viewporter.get_viewport(&surface, &qh, ());
+        viewport.set_destination(w, h);
+        surface.attach(Some(&wl.pixel), 0, 0);
+        surface.commit();
+        wl.queue.roundtrip(&mut wl.state).map_err(|e| e.to_string())?;
         eprintln!("surface: {device} {w}x{h} (layer-shell, background)");
 
         let uri = gst::glib::filename_to_uri(path, None).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -263,7 +279,7 @@ impl Linux {
             }
         });
         pipeline.set_state(gst::State::Playing).map_err(|e| format!("could not play {}: {e}", path.display()))?;
-        Ok(Player { device: device.to_string(), path: path.to_path_buf(), layer, surface, idx, pipeline, playing: true })
+        Ok(Player { device: device.to_string(), path: path.to_path_buf(), layer, surface, viewport, idx, pipeline, playing: true })
     }
 }
 
@@ -340,4 +356,29 @@ impl Backend for Linux {
     fn visible_devices(&self) -> Vec<String> {
         self.players.iter().filter(|p| p.playing).map(|p| p.device.clone()).collect()
     }
+}
+
+macro_rules! ignore_events {
+    ($($proxy:ty),* $(,)?) => {$(
+        impl Dispatch<$proxy, ()> for State {
+            fn event(_: &mut Self, _: &$proxy, _: <$proxy as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+        }
+    )*};
+}
+ignore_events!(wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_buffer::WlBuffer, wp_viewporter::WpViewporter, wp_viewport::WpViewport);
+
+/// One opaque black pixel in shared memory. Stretched to the screen with wp_viewporter it makes
+/// the wallpaper surface "mapped", which is what lets the video's sub-surface show, at no memory cost.
+fn black_pixel(shm: &wl_shm::WlShm, qh: &QueueHandle<State>) -> Result<wl_buffer::WlBuffer, String> {
+    use std::io::Write;
+    use std::os::fd::AsFd;
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let path = dir.join(format!("litbg-pixel-{}", std::process::id()));
+    let mut file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&path);
+    file.write_all(&[0, 0, 0, 0xFF]).map_err(|e| e.to_string())?; // little-endian ARGB8888
+    let pool = shm.create_pool(file.as_fd(), 4, qh, ());
+    let buffer = pool.create_buffer(0, 1, 1, 4, wl_shm::Format::Argb8888, qh, ());
+    pool.destroy();
+    Ok(buffer)
 }
