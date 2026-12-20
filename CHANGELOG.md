@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to LITbg. Versions follow [Semantic Versioning](https://semver.org); before 1.0, anything can change.
+
+## [Unreleased]
+
+First public version, planned as 0.1.0.
+
+### Added
+- GPU video wallpapers on any number of screens: Media Foundation hardware decode, zero-copy presentation through
+  DirectComposition behind the desktop icons, including the Windows 11 24H2+ desktop layout.
+- Pause rules: covered by a maximized window, battery, locked PC, display off. The decoder is released after a pause
+  (20 seconds by default) and rebuilt on resume.
+- `litbg` command line: `start`, `status`, `setwp`, `closewp`, `pause`, `play`, `settings`, `import-lively`, `reload`, `quit`.
+- Tauri 2 control panel `litbg-app`: screens, library, add videos, Lively import, pause, settings, start with Windows.
+  It exits fully when its window closes.
+- Import of video wallpapers and the screen layout from Lively Wallpaper, including preview images.
+- Tray icon, start with Windows, recovery after Explorer restarts and display changes.
+- End-to-end benchmark `bench/e2e.ps1`; results in `docs/BENCH-E2E.md`.
+
+### Changed
+- Renamed from the working title "newBG" to LITbg. Settings in `%APPDATA%\newBG` and the old startup entry are carried over.
+- The engine trims its own working set once a second while playing. Long and high-bitrate videos had grown to 35-80 MB
+  between loops; they now average 10-24 MB with no change in frame rate or CPU.

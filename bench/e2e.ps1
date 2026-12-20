@@ -1,15 +1,15 @@
 <#
 .SYNOPSIS
-  End-to-end benchmark: drives a fresh newBG engine through real scenarios with the CLI and the app,
+  End-to-end benchmark: drives a fresh LITbg engine through real scenarios with the CLI and the app,
   and measures RAM, CPU, GPU memory, GPU engine load and frame rate for each one.
 
 .DESCRIPTION
-  Needs no other newBG engine running (the script starts its own with a throwaway config).
+  Needs no other LITbg engine running (the script starts its own with a throwaway config).
   Scenarios: idle, each test video on all screens, two different videos (two decoders), paused,
   paused long enough to release video memory, the control app open, and the app closed again.
 
 .EXAMPLE
-  .\bench\e2e.ps1 -Videos (Get-ChildItem C:\Users\me\Videos\newBG-4K -Recurse -Filter *.mp4) -Seconds 30
+  .\bench\e2e.ps1 -Videos (Get-ChildItem C:\Users\me\Videos\LITbg-4K -Recurse -Filter *.mp4) -Seconds 30
 #>
 param(
     [Parameter(Mandatory)][System.IO.FileInfo[]]$Videos,
@@ -22,7 +22,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path "$PSScriptRoot\.."
 $bin = "$repo\target\release"
-$cli = "$bin\newbg.exe"
+$cli = "$bin\litbg.exe"
 $work = Join-Path $repo 'samples\bench-e2e'
 New-Item -ItemType Directory -Force $work | Out-Null
 $cfg = Join-Path $work 'config.json'
@@ -30,14 +30,14 @@ $cfg = Join-Path $work 'config.json'
 $log = Join-Path $work 'engine-stderr.txt'
 $cores = [Environment]::ProcessorCount
 
-if (Get-Process newbg-engine -ErrorAction SilentlyContinue) { throw 'a newBG engine is already running: exit it from its tray icon first' }
+if (Get-Process litbg-engine -ErrorAction SilentlyContinue) { throw 'a LITbg engine is already running: exit it from its tray icon first' }
 
-function Invoke-Cli { $out = & $cli @args 2>&1; if ($LASTEXITCODE) { throw "newbg $($args -join ' '): $out" } }
+function Invoke-Cli { $out = & $cli @args 2>&1; if ($LASTEXITCODE) { throw "litbg $($args -join ' '): $out" } }
 
 function Get-AppPids {
-    $app = Get-Process newbg-app -ErrorAction SilentlyContinue
+    $app = Get-Process litbg-app -ErrorAction SilentlyContinue
     if (-not $app) { return @() }
-    $wv = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'dev\.newbg\.app' }
+    $wv = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'dev\.litbg\.app' }
     @($app.Id) + @($wv.ProcessId)
 }
 
@@ -91,7 +91,7 @@ function Run-Scenario([string]$name, [string]$detail, [scriptblock]$setup, [swit
     & $setup
     Start-Sleep -Seconds $Warmup
     $line = @(Get-Content $log -ErrorAction SilentlyContinue).Count
-    $eng = (Get-Process newbg-engine).Id
+    $eng = (Get-Process litbg-engine).Id
     $appIds = if ($WithApp) { Get-AppPids } else { @() }
     if ($WithApp) {
         $job = Start-Job -ScriptBlock ${function:Measure-Pids} -ArgumentList $appIds, $Seconds
@@ -130,7 +130,7 @@ $info | Format-Table -AutoSize | Out-String -Width 200
 
 # ---- run --------------------------------------------------------------------------------------
 $args0 = @('--config', $cfg); if (-not $AllowPause) { $args0 += '--no-pause' }
-$engine = Start-Process "$bin\newbg-engine.exe" -ArgumentList $args0 -RedirectStandardError $log -NoNewWindow -PassThru
+$engine = Start-Process "$bin\litbg-engine.exe" -ArgumentList $args0 -RedirectStandardError $log -NoNewWindow -PassThru
 for ($i = 0; $i -lt 50 -and -not (& $cli status 2>$null); $i++) { Start-Sleep -Milliseconds 200 }
 $mons = (& $cli status | Select-String '^\s+\d \\\\').Count
 "engine pid $($engine.Id), $mons screens, $Seconds s per scenario"
@@ -145,25 +145,25 @@ try {
         Run-Scenario 'Two videos, two screens' "$($a.BaseName) + $($b.BaseName) (2 decoders)" { Invoke-Cli setwp --file $a.FullName --monitor 1; Invoke-Cli setwp --file $b.FullName --monitor 2 }
     }
     Run-Scenario 'App open' 'control panel window open, two videos playing' {
-        Start-Process "$bin\newbg-app.exe" | Out-Null
+        Start-Process "$bin\litbg-app.exe" | Out-Null
         Start-Sleep -Seconds 6
     } -WithApp
     Run-Scenario 'App closed again' 'window closed, engine keeps playing' {
-        $p = Get-Process newbg-app -ErrorAction SilentlyContinue
+        $p = Get-Process litbg-app -ErrorAction SilentlyContinue
         if ($p) { [void]$p.CloseMainWindow(); $p.WaitForExit(10000) | Out-Null }
         Start-Sleep -Seconds 3
         $left = (Get-AppPids).Count
         "  app processes left after closing: $left"
         $script:appLeft = $left
     }
-    Run-Scenario 'Paused (tray / newbg pause)' 'paused, video memory still held' { Invoke-Cli settings --release-after 15; Invoke-Cli pause }
+    Run-Scenario 'Paused (tray / litbg pause)' 'paused, video memory still held' { Invoke-Cli settings --release-after 15; Invoke-Cli pause }
     Run-Scenario 'Paused 20 s+' 'decoders and swapchains released' { Start-Sleep -Seconds 12 }
     Run-Scenario 'Resumed' 'rebuilt after release' { Invoke-Cli play }
 }
 finally {
     & $cli quit 2>$null | Out-Null
     $engine.WaitForExit(8000) | Out-Null
-    Get-Process newbg-app -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process litbg-app -ErrorAction SilentlyContinue | Stop-Process -Force
 }
 
 # ---- report -----------------------------------------------------------------------------------
@@ -171,7 +171,7 @@ $gpu = (Get-CimInstance Win32_VideoController | Where-Object Name -match 'NVIDIA
 $cpuName = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim()
 $f = { param($x, $d = 1) if ($null -eq $x) { '-' } else { "{0:N$d}" -f [double]$x } }
 $md = @()
-$md += '# newBG end-to-end benchmark'
+$md += '# LITbg end-to-end benchmark'
 $md += ''
 $md += "Run $(Get-Date -Format 'yyyy-MM-dd HH:mm'), $cpuName, $gpu, $mons screens. $Seconds s per scenario after $Warmup s warm-up."
 $md += "Engine started with $(if ($AllowPause) { 'default settings' } else { '`--no-pause` (covered screens keep decoding: worst case)' })."
@@ -189,7 +189,7 @@ $md += '| Scenario | What | RAM avg | RAM peak | CPU | GPU mem | Decode load | F
 $md += '|---|---|---|---|---|---|---|---|'
 foreach ($r in $results) { $md += "| $($r.Scenario) | $($r.Detail) | $(& $f $r.RamAvg) MB | $(& $f $r.RamPeak) MB | $(& $f $r.Cpu 2)% | $(& $f ($r.GpuDed + $r.GpuShared) 0) MB | $(& $f $r.Decode 0)% | $(& $f $r.Fps) |" }
 $md += ''
-$md += '## Control app (newbg-app + its WebView2 processes)'
+$md += '## Control app (litbg-app + its WebView2 processes)'
 $md += ''
 $appRow = $results | Where-Object { $_.AppProcs -gt 0 } | Select-Object -First 1
 if ($appRow) {

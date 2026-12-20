@@ -3,11 +3,11 @@
   Samples RAM, CPU and GPU memory of running processes once a second and prints averages and peaks.
 
 .EXAMPLE
-  .\bench\measure.ps1 -Names newbg-engine -Seconds 60
+  .\bench\measure.ps1 -Names litbg-engine -Seconds 60
   .\bench\measure.ps1 -Names Lively,mpv,Lively.Watchdog,Lively.Player.WebView2 -Seconds 60
 #>
 param(
-    [string[]]$Names = @('newbg-engine'),
+    [string[]]$Names = @('litbg-engine'),
     [int]$Seconds = 60
 )
 

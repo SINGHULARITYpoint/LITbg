@@ -1,12 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/newbg-engine", "crates/newbg-ipc", "crates/newbg-cli", "crates/newbg-ui"]
+members = ["crates/litbg-engine", "crates/litbg-ipc", "crates/litbg-cli", "crates/litbg-ui"]
 
 [workspace.package]
 version = "0.0.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/SINGHULARITYpoint/newBG"
+repository = "https://github.com/SINGHULARITYpoint/LITbg"
 
 [profile.release]
 opt-level = 3

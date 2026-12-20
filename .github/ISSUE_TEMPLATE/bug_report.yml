@@ -1,0 +1,54 @@
+name: Bug report
+description: Something doesn't work, looks wrong, or uses more memory than it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      description: The steps, or the `litbg` commands you ran.
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `litbg status`
+      render: text
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver version
+      placeholder: NVIDIA RTX 4070 Laptop, 572.16
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2 (build 26100)
+    validations:
+      required: true
+  - type: input
+    id: screens
+    attributes:
+      label: Screens
+      description: How many, their sizes and scaling.
+      placeholder: 3840x2160 at 150% and 2560x1440 at 100%
+  - type: input
+    id: video
+    attributes:
+      label: The video
+      description: Codec, resolution, frame rate, bitrate (right-click the file, Properties, Details). A link to it helps.
+  - type: textarea
+    id: log
+    attributes:
+      label: Engine log
+      description: Run `litbg-engine.exe` from a terminal and paste what it prints.
+      render: text

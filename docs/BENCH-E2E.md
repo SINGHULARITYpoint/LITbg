@@ -1,4 +1,4 @@
-# newBG end-to-end benchmark
+# LITbg end-to-end benchmark
 
 Run 2026-12-20 10:33, AMD Ryzen 9 7940HX with Radeon Graphics, NVIDIA GeForce RTX 4070 Laptop GPU, 2 screens. 30 s per scenario after 6 s warm-up.
 Engine started with `--no-pause` (covered screens keep decoding: worst case).
@@ -35,11 +35,11 @@ RAM is private working set (Task Manager's Memory column). CPU is % of the whole
 | Two videos, two screens | audi-rs6-hazard + surviving-the-last-of-us (2 decoders) | 19.5 MB | 43.9 MB | 0.44% | 462 MB | 61% | 119.9 |
 | App open | control panel window open, two videos playing | 20.0 MB | 47.4 MB | 0.19% | 464 MB | 59% | 119.9 |
 | App closed again | window closed, engine keeps playing | 22.3 MB | 58.3 MB | 0.17% | 462 MB | 58% | 119.9 |
-| Paused (tray / newbg pause) | paused, video memory still held | 3.4 MB | 11.1 MB | 0.00% | 90 MB | 0% | 0.0 |
+| Paused (tray / litbg pause) | paused, video memory still held | 3.4 MB | 11.1 MB | 0.00% | 90 MB | 0% | 0.0 |
 | Paused 20 s+ | decoders and swapchains released | 1.9 MB | 1.9 MB | 0.00% | 0 MB | 0% | 0.0 |
 | Resumed | rebuilt after release | 19.2 MB | 59.5 MB | 0.23% | 462 MB | 60% | 120.0 |
 
-## Control app (newbg-app + its WebView2 processes)
+## Control app (litbg-app + its WebView2 processes)
 
 | State | Processes | RAM avg | RAM peak | CPU | GPU mem |
 |---|---|---|---|---|---|
@@ -63,7 +63,7 @@ Frame rate and CPU did not change (both runs show the full 60/120 presents per s
 
 ## Compared with Lively Wallpaper (same PC, two screens, measured in Phase 1)
 
-| | Lively 2.x | newBG engine | newBG engine + app open |
+| | Lively 2.x | LITbg engine | LITbg engine + app open |
 |---|---|---|---|
 | RAM playing 4K on two screens | 243 MB | 10-24 MB | about 100 MB (20 + 80) |
 | RAM paused | not measured | 2-3 MB | |

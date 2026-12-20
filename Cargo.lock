@@ -1581,6 +1581,46 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "91d3c7928816ab9ebef4682f0ade7e64c74f0ecd50428cef4eeaa5aa62155307"
 
 [[package]]
+name = "litbg-cli"
+version = "0.0.1"
+dependencies = [
+ "litbg-ipc",
+]
+
+[[package]]
+name = "litbg-engine"
+version = "0.0.1"
+dependencies = [
+ "litbg-ipc",
+ "serde",
+ "serde_json",
+ "windows 0.61.3",
+ "windows-core 0.61.2",
+]
+
+[[package]]
+name = "litbg-ipc"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "litbg-ui"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "litbg-ipc",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "windows-registry",
+]
+
+[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1722,46 +1762,6 @@ name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
-
-[[package]]
-name = "newbg-cli"
-version = "0.0.1"
-dependencies = [
- "newbg-ipc",
-]
-
-[[package]]
-name = "newbg-engine"
-version = "0.0.1"
-dependencies = [
- "newbg-ipc",
- "serde",
- "serde_json",
- "windows 0.61.3",
- "windows-core 0.61.2",
-]
-
-[[package]]
-name = "newbg-ipc"
-version = "0.0.1"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "newbg-ui"
-version = "0.0.1"
-dependencies = [
- "base64 0.22.1",
- "newbg-ipc",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "windows-registry",
-]
 
 [[package]]
 name = "num-conv"

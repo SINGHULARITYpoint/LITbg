@@ -4,19 +4,19 @@ Machine: RTX 4070 Laptop GPU (driver 32.0.16.2101) + Radeon 610M, Windows 11 bui
 Wallpaper on the 3840x2160 primary monitor, which is driven by the RTX 4070. Each run is 45 s, sampled once a second
 with `bench/trace.ps1`. "RAM" is the private working set, the number Task Manager shows in its Memory column.
 
-## newBG vs Lively
+## LITbg vs Lively
 
 | | RAM avg | RAM peak | CPU | Dropped frames |
 |---|---|---|---|---|
 | **Lively 2026.2.8** (Lively + 2× mpv + watchdog, 4K H.264 wallpaper) | 243 MB | 328 MB | 0.22% | n/a |
-| **newBG**, 4K30 H.264 (same clip Lively plays) | 20.6 MB | 167 MB (startup) | 0.00% | 0 |
-| **newBG**, 4K30 HEVC | 14.2 MB | 71 MB | 0.00% | 0 |
-| **newBG**, 4K60 HEVC | 17.9 MB | 76 MB | 0.00% | 0 |
-| **newBG**, 4K30 AV1 | 14.2 MB | 120 MB (startup) | 0.00% | 0 |
-| **newBG**, paused (fullscreen/maximized app covers the monitor) | 1.4 MB | 1.6 MB | 0.00% | n/a |
+| **LITbg**, 4K30 H.264 (same clip Lively plays) | 20.6 MB | 167 MB (startup) | 0.00% | 0 |
+| **LITbg**, 4K30 HEVC | 14.2 MB | 71 MB | 0.00% | 0 |
+| **LITbg**, 4K60 HEVC | 17.9 MB | 76 MB | 0.00% | 0 |
+| **LITbg**, 4K30 AV1 | 14.2 MB | 120 MB (startup) | 0.00% | 0 |
+| **LITbg**, paused (fullscreen/maximized app covers the monitor) | 1.4 MB | 1.6 MB | 0.00% | n/a |
 
-Lively ran two mpv instances because it had the wallpaper on both monitors. newBG covered one monitor in this test,
-so per monitor Lively costs about 120 MB against newBG's 14-21 MB.
+Lively ran two mpv instances because it had the wallpaper on both monitors. LITbg covered one monitor in this test,
+so per monitor Lively costs about 120 MB against LITbg's 14-21 MB.
 
 ## What made the difference
 

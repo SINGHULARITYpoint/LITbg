@@ -2,7 +2,7 @@
 .SYNOPSIS
   Saves a PNG of a process's main window (works for WebView2/DirectComposition content).
 .EXAMPLE
-  .\bench\capture-window.ps1 -ProcessName newbg-app -Out shot.png
+  .\bench\capture-window.ps1 -ProcessName litbg-app -Out shot.png
 #>
 param([Parameter(Mandatory)][string]$ProcessName, [Parameter(Mandatory)][string]$Out)
 Add-Type -AssemblyName System.Drawing

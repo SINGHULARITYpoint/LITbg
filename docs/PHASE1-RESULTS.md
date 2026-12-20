@@ -7,7 +7,7 @@ Budget: under 50 MB RAM (private working set, Task Manager's "Memory" column).
 - **Multi-monitor with a shared decoder.** Monitors that show the same video on the same GPU share one decoder.
   Each monitor gets its own DirectComposition surface and video processor, sized to that monitor.
 - **Lively import.** `--import-lively` reads Lively's `WallpaperLayout.json` and `LivelyInfo.json` (including the
-  Microsoft Store's virtualized data folder) and copies the video files into `%APPDATA%\newBG\library`, so the
+  Microsoft Store's virtualized data folder) and copies the video files into `%APPDATA%\LITbg\library`, so the
   setup survives uninstalling Lively. HTML wallpapers are skipped for now (Phase 4).
 - **Pause rules.** Per monitor: a fullscreen or maximized window on that monitor stops presenting there, and a
   decoder stops when all its monitors are hidden. Global: session lock, display off, battery (opt-in), tray pause.

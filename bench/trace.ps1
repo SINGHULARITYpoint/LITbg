@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Runs newbg-engine on a clip and prints private working set and GPU memory every second.
+  Runs litbg-engine on a clip and prints private working set and GPU memory every second.
 
 .EXAMPLE
   .\bench\trace.ps1 -Video samples\kame-house-4k-hevc.mp4 -Seconds 30
@@ -10,8 +10,8 @@ param(
     [int]$Seconds = 30,
     [string[]]$Extra = @()
 )
-$exe = Join-Path $PSScriptRoot '..\target\release\newbg-engine.exe'
-$log = Join-Path $env:TEMP 'newbg-trace.log'
+$exe = Join-Path $PSScriptRoot '..\target\release\litbg-engine.exe'
+$log = Join-Path $env:TEMP 'litbg-trace.log'
 $args = @('--video', $Video, '--duration', ($Seconds + 2), '--no-pause') + $Extra
 $p = Start-Process -FilePath $exe -ArgumentList $args -RedirectStandardError $log -NoNewWindow -PassThru
 $t0 = Get-Date

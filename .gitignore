@@ -5,4 +5,4 @@ dist/
 *.pdb
 /bench-results/
 /samples/
-crates/newbg-ui/gen/
+crates/litbg-ui/gen/

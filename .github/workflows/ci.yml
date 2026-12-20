@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --workspace
+      - name: Clippy
+        run: cargo clippy --release --workspace
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: litbg-windows-x64
+          path: |
+            target/release/litbg.exe
+            target/release/litbg-engine.exe
+            target/release/litbg-app.exe
