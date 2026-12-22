@@ -4,6 +4,10 @@ All notable changes to LITbg. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Added
+- Windows installer (Inno Setup, per-user, no admin): Start menu entry, optional desktop shortcut, optional `litbg` on PATH, stops the engine before upgrading or uninstalling, and removes the start-with-Windows entry on uninstall. Built by the release workflow.
+- Linux: wallpapers draw behind the desktop on Wayland compositors with `wlr-layer-shell` (Sway, Hyprland, KDE), tested in CI in a headless Sway.
+
 ## [0.1.0] - 2026-12-20
 
 First pre-alpha release. Windows only; Linux and macOS are planned (docs/PLATFORMS.md).
