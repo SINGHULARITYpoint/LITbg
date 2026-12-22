@@ -1,0 +1,28 @@
+[package]
+name = "litbg-tap"
+description = "The part of LITbg's translucent taskbar that runs inside Explorer (a XAML diagnostics TAP), and the code that puts it there"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "litbg-tap-ctl"
+path = "src/bin/ctl.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.61"
+windows-numerics = "0.2"
+windows-collections = "0.2"
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_UI_WindowsAndMessaging",
+] }

@@ -30,6 +30,17 @@ The old trick is `SetWindowCompositionAttribute` on the taskbar window. It still
 
 The pieces that matter are steps 1 to 5. Step 6's COM marshalling is what we can replace with something much simpler.
 
+## Spike result (phase 0): it works
+
+`crates/litbg-tap` is the working spike. On the author's PC (Windows 11 build 26300) with TranslucentTB closed:
+
+- The injector (`litbg-tap-ctl`) loaded `litbg_tap.dll` into Explorer through the same hook trick, and the DLL's log shows `InitializeXamlDiagnosticsEx ok`, then `taskbar BackgroundFill found` and `BackgroundStroke found`.
+- With mode `clear` the taskbar became see-through: a screenshot of the revealed auto-hide taskbar shows the window behind it where the solid bar used to be. Acrylic mode applied too (it looks the same over a dark window).
+- When the controlling process exited, the DLL logged `owner exited, restoring the taskbar` and the taskbar went back to normal. TranslucentTB was started again afterwards and is running.
+- No engine code runs in Explorer except the DLL (about 250 KB). Settings travel through a named memory block and events, not COM.
+
+Found along the way: the generated WinRT bindings (`src/xaml.rs`) come from the Windows SDK's merged `Windows.winmd` with `windows-bindgen` (the `windows` crate itself has no `Windows.UI.Xaml`). The DLL must be built with `panic = "unwind"` (`cargo build --profile tap -p litbg-tap`), so that a bug is caught instead of aborting Explorer.
+
 ## Licensing
 
 TranslucentTB is GPL-3.0 and so is LITbg, so reuse is allowed. The plan is still a clean rewrite from the technique above (the XAML diagnostics API is Microsoft's and documented in `xamlom.h`), because the C++ code is built on WinRT/WIL/Detours helpers that would not carry over, and a rewrite keeps LITbg's code ours. If any code is copied, its notice and attribution go in with it.
