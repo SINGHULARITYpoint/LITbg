@@ -92,6 +92,7 @@ pub fn status(ctx: &Ctx) -> Status {
         taskbar_mode: ctx.cfg.taskbar.mode.clone(),
         taskbar_tint: ctx.cfg.taskbar.tint.clone(),
         taskbar_hide_line: ctx.cfg.taskbar.hide_line,
+        taskbar_maximized: ctx.cfg.taskbar.maximized.clone(),
         config_path: ctx.cfg_path.to_path_buf(),
         library_path: library_dir(ctx.cfg_path),
         pause_on_maximized: ctx.cfg.pause_on_maximized,
@@ -183,10 +184,10 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, bool) {
                 Err(e) => (Response::err(e), false),
             }
         }
-        Request::SetTaskbar { mode, tint, hide_line } => {
+        Request::SetTaskbar { mode, tint, hide_line, maximized } => {
             #[cfg(not(windows))]
             {
-                let _ = (mode, tint, hide_line);
+                let _ = (mode, tint, hide_line, maximized);
                 return (Response::err("the translucent taskbar is Windows only"), false);
             }
             #[cfg(windows)]
@@ -203,6 +204,13 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, bool) {
                         return (Response::err("tint must be 8 hex digits, AARRGGBB (for example 80000000)"), false);
                     }
                     ctx.cfg.taskbar.tint = t.to_ascii_uppercase();
+                }
+                if let Some(m) = maximized {
+                    let m = m.to_ascii_lowercase();
+                    if !["same", "off", "clear", "solid", "acrylic"].contains(&m.as_str()) {
+                        return (Response::err("maximized must be same, off, clear, solid or acrylic"), false);
+                    }
+                    ctx.cfg.taskbar.maximized = m;
                 }
                 if let Some(h) = hide_line {
                     ctx.cfg.taskbar.hide_line = h;

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use litbg_taskbar::inject::inject_raw;
 use litbg_taskbar::shared::{self, Owner, Settings};
-use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClassNameW, GetForegroundWindow, IsZoomed};
 use windows::core::{PCWSTR, w};
 
 use crate::config::TaskbarConfig;
@@ -22,6 +22,8 @@ pub struct Host {
     last_try: Option<Instant>,
     last_tick: Instant,
     mode: String,
+    cfg: TaskbarConfig,
+    zoomed: bool,
     error: Option<String>,
 }
 
@@ -70,9 +72,23 @@ fn prepare_dll() -> Result<PathBuf, String> {
     Ok(dest)
 }
 
-fn settings_from(cfg: &TaskbarConfig) -> Settings {
+/// A maximized app window is in front (not the desktop or the taskbar itself).
+fn foreground_zoomed() -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() || !IsZoomed(fg).as_bool() {
+            return false;
+        }
+        let mut buf = [0u16; 64];
+        let n = GetClassNameW(fg, &mut buf) as usize;
+        !matches!(String::from_utf16_lossy(&buf[..n.min(64)]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd")
+    }
+}
+
+fn settings_from(cfg: &TaskbarConfig, zoomed: bool) -> Settings {
     let tint = u32::from_str_radix(&cfg.tint, 16).unwrap_or(0);
-    let (mode, tint) = match cfg.mode.as_str() {
+    let which = if zoomed && cfg.maximized != "same" { cfg.maximized.as_str() } else { cfg.mode.as_str() };
+    let (mode, tint) = match which {
         "clear" => (shared::MODE_SOLID, 0),
         "solid" => (shared::MODE_SOLID, tint),
         "acrylic" => (shared::MODE_ACRYLIC, tint),
@@ -91,6 +107,8 @@ impl Host {
             last_try: None,
             last_tick: Instant::now(),
             mode: "off".into(),
+            cfg: TaskbarConfig::default(),
+            zoomed: false,
             error: None,
         }
     }
@@ -100,6 +118,7 @@ impl Host {
         if self.mode == "off" {
             return "off".into();
         }
+        let _ = self.zoomed;
         if std::env::var_os("LITBG_NO_TAP").is_some() {
             return format!("{}, disabled by LITBG_NO_TAP", self.mode);
         }
@@ -114,7 +133,9 @@ impl Host {
     /// Call when the settings changed (and once at start).
     pub fn apply(&mut self, cfg: &TaskbarConfig) {
         self.mode = cfg.mode.clone();
-        let settings = settings_from(cfg);
+        self.cfg = cfg.clone();
+        self.zoomed = foreground_zoomed();
+        let settings = settings_from(cfg, self.zoomed);
         if settings.mode == shared::MODE_OFF {
             self.error = None;
             if let Some(o) = &self.owner {
@@ -186,10 +207,20 @@ impl Host {
 
     /// Call often; it only does work about once a second.
     pub fn tick(&mut self) {
-        if self.last_tick.elapsed() < Duration::from_secs(1) {
+        if self.last_tick.elapsed() < Duration::from_millis(500) {
             return;
         }
         self.last_tick = Instant::now();
+        if self.mode != "off" && self.cfg.maximized != "same" {
+            let z = foreground_zoomed();
+            if z != self.zoomed {
+                self.zoomed = z;
+                eprintln!("translucent taskbar: maximized window {}", if z { "in front" } else { "gone" });
+                if let Some(o) = &self.owner {
+                    o.write(settings_from(&self.cfg, z));
+                }
+            }
+        }
         if let Some((rx, hwnd)) = &self.pending {
             match rx.try_recv() {
                 Ok(Ok(())) => {

@@ -53,6 +53,9 @@ pub enum Request {
         mode: Option<String>,
         tint: Option<String>,
         hide_line: Option<bool>,
+        /// Look while a window is maximized: same, off, clear, solid, acrylic.
+        #[serde(default)]
+        maximized: Option<String>,
     },
     ImportLively,
     Reload,
@@ -90,6 +93,8 @@ pub struct Status {
     pub taskbar_tint: String,
     #[serde(default)]
     pub taskbar_hide_line: bool,
+    #[serde(default)]
+    pub taskbar_maximized: String,
     pub config_path: PathBuf,
     pub library_path: PathBuf,
     pub pause_on_maximized: bool,

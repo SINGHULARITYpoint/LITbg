@@ -51,8 +51,10 @@ function renderStatus() {
   const tbOk = s.taskbar !== "Windows only";
   $("taskbar-row").hidden = !tbOk;
   $("taskbar-line-row").hidden = !tbOk;
+  $("taskbar-max-row").hidden = !tbOk;
   if (tbOk) {
     if (document.activeElement !== $("taskbar-mode")) $("taskbar-mode").value = s.taskbar_mode || "off";
+    if (document.activeElement !== $("taskbar-max")) $("taskbar-max").value = s.taskbar_maximized || "same";
     $("taskbar-line").checked = !!s.taskbar_hide_line;
     $("taskbar-note").textContent = s.taskbar && s.taskbar !== "off" ? "Now: " + s.taskbar : "Makes the Windows taskbar see-through, without a separate program.";
   }
@@ -220,6 +222,7 @@ $("import").onclick = async () => {
 
 $("maximized").onchange = (e) => run("set_settings", { pauseOnMaximized: e.target.checked }, "Saved");
 $("taskbar-mode").onchange = (e) => run("set_taskbar", { mode: e.target.value }, "Saved");
+$("taskbar-max").onchange = (e) => run("set_taskbar", { maximized: e.target.value }, "Saved");
 $("taskbar-line").onchange = (e) => run("set_taskbar", { hideLine: e.target.checked }, "Saved");
 $("battery").onchange = (e) => run("set_settings", { pauseOnBattery: e.target.checked }, "Saved");
 $("release").onchange = (e) => run("set_settings", { releaseAfterSecs: Number(e.target.value) }, "Saved");

@@ -236,8 +236,8 @@ fn set_settings(pause_on_maximized: Option<bool>, pause_on_battery: Option<bool>
 }
 
 #[tauri::command(async)]
-fn set_taskbar(mode: Option<String>, tint: Option<String>, hide_line: Option<bool>) -> Result<(), String> {
-    call(Request::SetTaskbar { mode, tint, hide_line }).map(|_| ())
+fn set_taskbar(mode: Option<String>, tint: Option<String>, hide_line: Option<bool>, maximized: Option<String>) -> Result<(), String> {
+    call(Request::SetTaskbar { mode, tint, hide_line, maximized }).map(|_| ())
 }
 
 // Commands run off the UI thread so pipe calls never freeze the window.

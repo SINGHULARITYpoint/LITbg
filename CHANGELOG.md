@@ -8,7 +8,7 @@ All notable changes to LITbg. Versions follow [Semantic Versioning](https://semv
 - HTML, picture/GIF and web-address wallpapers (Windows), drawn by a new helper `litbg-web.exe` that the engine runs only while one is on screen (about 50 MB per screen; the video engine is unchanged). Add them from the app (Add files, Add HTML folder, Add web address) or with `litbg setwp`.
 - Lively import now brings over web, URL, GIF and picture wallpapers (without Lively's customize sliders).
 - The status line and the app show the web view's memory next to the engine's.
-- Translucent taskbar (Windows 10 and 11): `litbg taskbar clear|solid|acrylic|off [--tint AARRGGBB] [--line show|hide]`, or the picker in the app. A small DLL (`litbg_tap.dll`) is loaded into Explorer and swaps the taskbar's background, so no separate program runs. Off by default; it puts the taskbar back on exit and re-applies itself after Explorer restarts. Set `LITBG_NO_TAP=1` to disable it entirely. See docs/TASKBAR.md.
+- Translucent taskbar (Windows 10 and 11): `litbg taskbar clear|solid|acrylic|off [--tint AARRGGBB] [--line show|hide]`, or the picker in the app. A small DLL (`litbg_tap.dll`) is loaded into Explorer and swaps the taskbar's background, so no separate program runs. Off by default; it puts the taskbar back on exit and re-applies itself after Explorer restarts. `--maximized same|off|clear|solid|acrylic` gives a different look while a maximized window is in front. Set `LITBG_NO_TAP=1` to disable it entirely. See docs/TASKBAR.md.
 
 ## [0.1.1] - 2026-12-21
 

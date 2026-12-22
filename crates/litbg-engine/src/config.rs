@@ -26,6 +26,13 @@ pub struct TaskbarConfig {
     pub tint: String,
     #[serde(default)]
     pub hide_line: bool,
+    /// Look while a window is maximized: `same` (default), or off, clear, solid, acrylic.
+    #[serde(default = "same")]
+    pub maximized: String,
+}
+
+fn same() -> String {
+    "same".into()
 }
 
 fn off() -> String {
@@ -38,7 +45,7 @@ fn default_tint() -> String {
 
 impl Default for TaskbarConfig {
     fn default() -> Self {
-        Self { mode: off(), tint: default_tint(), hide_line: false }
+        Self { mode: off(), tint: default_tint(), hide_line: false, maximized: same() }
     }
 }
 
