@@ -11,7 +11,6 @@ use base64::Engine as _;
 use litbg_ipc::{Request, Response, Status};
 use serde::Serialize;
 
-const VIDEO_EXTS: &[&str] = &["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv"];
 #[cfg(windows)]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -67,6 +66,8 @@ fn status() -> Result<Status, String> {
 struct LibItem {
     name: String,
     path: PathBuf,
+    /// "video", "web page" or "picture"
+    kind: String,
     size_mb: f64,
     thumb: Option<String>,
 }
@@ -75,28 +76,70 @@ fn library_dir() -> PathBuf {
     status().map(|s| s.library_path).unwrap_or_else(|_| default_library())
 }
 
-fn is_video(p: &Path) -> bool {
-    p.extension().map(|e| VIDEO_EXTS.contains(&e.to_string_lossy().to_ascii_lowercase().as_str())).unwrap_or(false)
+fn dir_size(p: &Path) -> u64 {
+    std::fs::read_dir(p)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() => dir_size(&e.path()),
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let target = to.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_dir(&e.path(), &target)?;
+        } else {
+            std::fs::copy(e.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+fn data_url(p: &Path) -> Option<String> {
+    let bytes = std::fs::read(p).ok().filter(|b| b.len() < 2 * 1024 * 1024)?;
+    let mime = match p.extension()?.to_string_lossy().to_ascii_lowercase().as_str() {
+        "png" | "apng" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        _ => "image/jpeg",
+    };
+    Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 // Commands run off the UI thread so pipe calls never freeze the window.
 #[tauri::command(async)]
 fn library() -> Vec<LibItem> {
     let dir = library_dir();
-    let mut items: Vec<LibItem> = std::fs::read_dir(&dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| is_video(p))
-        .map(|p| {
-            let size_mb = std::fs::metadata(&p).map(|m| m.len() as f64 / 1048576.0).unwrap_or(0.0);
-            let jpg = p.with_extension("jpg");
-            let thumb = std::fs::read(&jpg)
-                .ok()
-                .filter(|b| b.len() < 2 * 1024 * 1024)
-                .map(|b| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)));
-            LibItem { name: p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), path: p, size_mb, thumb }
+    let entries: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    // `name.jpg` next to `name.mp4`, `name/` or `name.url` is that wallpaper's preview, not a wallpaper.
+    let is_preview = |p: &PathBuf| {
+        let jpg = p.extension().map(|e| e.eq_ignore_ascii_case("jpg")).unwrap_or(false);
+        jpg && entries.iter().any(|o| o != p && o.file_stem() == p.file_stem() && o.extension() != p.extension())
+    };
+    let mut items: Vec<LibItem> = entries
+        .iter()
+        .filter(|p| !is_preview(p))
+        .filter_map(|p| {
+            let kind = litbg_ipc::kind_of(p)?;
+            let size = if p.is_dir() { dir_size(p) } else { std::fs::metadata(p).map(|m| m.len()).unwrap_or(0) };
+            let thumb = data_url(&p.with_extension("jpg")).or_else(|| (kind == litbg_ipc::Kind::Image).then(|| data_url(p)).flatten());
+            Some(LibItem {
+                name: p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+                path: p.clone(),
+                kind: litbg_ipc::label(kind).into(),
+                size_mb: size as f64 / 1048576.0,
+                thumb,
+            })
         })
         .collect();
     items.sort_by_key(|a| a.name.to_lowercase());
@@ -104,15 +147,26 @@ fn library() -> Vec<LibItem> {
 }
 
 // Commands run off the UI thread so pipe calls never freeze the window.
+/// Copies videos, pictures, `.html` pages and folders (with `index.html`) into the library.
 #[tauri::command(async)]
-fn add_videos(paths: Vec<PathBuf>) -> Result<usize, String> {
+fn add_wallpapers(paths: Vec<PathBuf>) -> Result<usize, String> {
     let dir = library_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut added = 0;
-    for p in paths.iter().filter(|p| is_video(p)) {
+    for p in &paths {
         let Some(name) = p.file_name() else { continue };
         let dest = dir.join(name);
-        if !dest.exists() {
+        if dest.exists() {
+            continue;
+        }
+        if p.is_dir() {
+            if litbg_ipc::kind_of(p).is_none() {
+                return Err(format!("{} has no index.html, so it isn't a web wallpaper", p.display()));
+            }
+            copy_dir(p, &dest).map_err(|e| format!("{}: {e}", p.display()))?;
+            added += 1;
+        } else if litbg_ipc::kind_of(p).is_some() {
+            // A lone .html file is copied alone; pages with scripts or images should be added as a folder.
             std::fs::copy(p, &dest).map_err(|e| format!("{}: {e}", p.display()))?;
             added += 1;
         }
@@ -121,13 +175,38 @@ fn add_videos(paths: Vec<PathBuf>) -> Result<usize, String> {
 }
 
 // Commands run off the UI thread so pipe calls never freeze the window.
+/// Saves a web address in the library as a `.url` shortcut.
 #[tauri::command(async)]
-fn remove_video(path: PathBuf) -> Result<(), String> {
+fn add_web_address(name: String, url: String) -> Result<(), String> {
+    let url = url.trim().to_string();
+    let url = if litbg_ipc::is_url(&url) { url } else { format!("https://{url}") };
+    if !litbg_ipc::is_url(&url) || url.contains(['\r', '\n']) {
+        return Err("that doesn't look like a web address".into());
+    }
+    let host = url.split("//").nth(1).unwrap_or("web page").split('/').next().unwrap_or("web page").to_string();
+    let name = if name.trim().is_empty() { host } else { name.trim().to_string() };
+    let name: String = name.chars().map(|c| if c.is_alphanumeric() || " ._-".contains(c) { c } else { '_' }).collect();
+    let dir = library_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dest = dir.join(format!("{name}.url"));
+    if dest.exists() {
+        return Err(format!("\"{name}\" is already in the library"));
+    }
+    std::fs::write(&dest, format!("[InternetShortcut]\r\nURL={url}\r\n")).map_err(|e| e.to_string())
+}
+
+// Commands run off the UI thread so pipe calls never freeze the window.
+#[tauri::command(async)]
+fn remove_wallpaper(path: PathBuf) -> Result<(), String> {
     let dir = library_dir();
     if path.parent() != Some(dir.as_path()) {
-        return Err("only files inside the LITbg library can be removed".into());
+        return Err("only items inside the LITbg library can be removed".into());
     }
-    std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    if path.is_dir() {
+        std::fs::remove_dir_all(&path).map_err(|e| e.to_string())?;
+    } else {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
     let _ = std::fs::remove_file(path.with_extension("jpg"));
     Ok(())
 }
@@ -211,8 +290,9 @@ fn main() {
             ensure_engine,
             status,
             library,
-            add_videos,
-            remove_video,
+            add_wallpapers,
+            add_web_address,
+            remove_wallpaper,
             set_wallpaper,
             clear_wallpaper,
             set_paused,

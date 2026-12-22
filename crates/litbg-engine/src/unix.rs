@@ -191,6 +191,7 @@ fn run(
                     monitors,
                     visible: backend.visible_devices(),
                     idle,
+                    web_ram_mb: 0.0,
                 };
                 let (resp, rebuild) = commands::handle(inc.req, &mut ctx);
                 if rebuild {
@@ -203,7 +204,14 @@ fn run(
         }
         if REBUILD.swap(false, Ordering::SeqCst) {
             *monitors = backend.monitors();
-            let plan = shared::plan(&cfg, video.as_ref(), monitors);
+            let mut plan = shared::plan(&cfg, video.as_ref(), monitors);
+            plan.retain(|(_, p)| {
+                let video = litbg_ipc::kind_of(p) == Some(litbg_ipc::Kind::Video);
+                if !video {
+                    eprintln!("{}: web pages and pictures are only shown on Windows so far; skipped", p.display());
+                }
+                video
+            });
             if let Err(e) = backend.apply(&plan) {
                 eprintln!("could not start playback: {e}");
             }

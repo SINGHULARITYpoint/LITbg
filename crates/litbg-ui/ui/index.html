@@ -23,7 +23,7 @@
     <section aria-labelledby="h-screens">
       <div class="section-head">
         <h2 id="h-screens">Screens</h2>
-        <p class="hint">Choose where the next video goes.</p>
+        <p class="hint">Choose where the next wallpaper goes.</p>
       </div>
       <div id="monitors" class="monitors"></div>
     </section>
@@ -32,14 +32,23 @@
       <div class="section-head">
         <h2 id="h-library">Library</h2>
         <div class="actions">
-          <button id="add">Add videos</button>
+          <button id="add">Add files</button>
+          <button id="add-folder">Add HTML folder</button>
+          <button id="add-url">Add web address</button>
           <button id="import">Import from Lively</button>
         </div>
       </div>
+      <form id="url-form" class="url-form hidden">
+        <input id="url-name" type="text" placeholder="Name (optional)" aria-label="Name">
+        <input id="url-address" type="text" placeholder="https://example.com" aria-label="Web address" required>
+        <button type="submit" class="primary">Add</button>
+        <button type="button" id="url-cancel">Cancel</button>
+      </form>
+      <p id="web-note" class="hint hidden">Web pages, pictures and GIFs run in a web view, which uses far more memory than video (roughly 50 MB per screen). It is only running while one of them is on screen.</p>
       <div id="library" class="grid"></div>
       <div id="empty" class="empty hidden">
-        <p class="empty-title">No videos yet</p>
-        <p class="hint">Add a video file, or bring over the wallpapers you already use in Lively.</p>
+        <p class="empty-title">Nothing here yet</p>
+        <p class="hint">Add a video, picture, HTML wallpaper or web address, or bring over the wallpapers you already use in Lively.</p>
       </div>
     </section>
 

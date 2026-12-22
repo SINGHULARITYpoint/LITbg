@@ -34,6 +34,8 @@ mod ipc_server;
 mod lively;
 #[cfg(windows)]
 mod surface;
+#[cfg(windows)]
+mod web;
 
 #[cfg(windows)]
 include!("run.rs");

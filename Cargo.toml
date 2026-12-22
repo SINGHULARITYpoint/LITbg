@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/litbg-engine", "crates/litbg-ipc", "crates/litbg-cli", "crates/litbg-ui"]
+members = ["crates/litbg-engine", "crates/litbg-ipc", "crates/litbg-cli", "crates/litbg-ui", "crates/litbg-web"]
 
 [workspace.package]
 version = "0.1.1"

@@ -9,7 +9,8 @@ const HELP: &str = "\
 litbg - control the LITbg wallpaper engine
 
   litbg status                              show monitors, wallpapers and RAM
-  litbg setwp --file <video> [--monitor M]  set a wallpaper (M: 1, 2, \\\\.\\DISPLAY2 or * = all, default *)
+  litbg setwp --file <what> [--monitor M]   set a wallpaper: a video, picture/GIF, .html file, folder with
+                                            index.html, or https:// address (M: 1, 2, \\\\.\\DISPLAY2 or * = all, default *)
   litbg closewp [--monitor M]               remove the wallpaper (default: all monitors)
   litbg pause | play                        pause or resume playback
   litbg settings [--pause-on-maximized true|false] [--pause-on-battery true|false] [--release-after SECS]
@@ -57,7 +58,8 @@ fn start_engine() -> Result<(), String> {
 
 fn print_status(r: &Response) {
     let Some(s) = &r.status else { return };
-    println!("LITbg {}  |  RAM {:.1} MB  |  {}", s.version, s.ram_mb,
+    let web = if s.web_ram_mb > 0.0 { format!(" + {:.0} MB web view", s.web_ram_mb) } else { String::new() };
+    println!("LITbg {}  |  RAM {:.1} MB{web}  |  {}", s.version, s.ram_mb,
         if s.user_paused { "paused by you" } else if s.paused { "paused (hidden)" } else { "playing" });
     for m in &s.monitors {
         let what = m.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(nothing)".into());
@@ -78,7 +80,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let req = match cmd {
         "status" => Request::Status,
         "setwp" => {
-            let file = flag(rest, "--file").ok_or("setwp needs --file <video>")?;
+            let file = flag(rest, "--file").ok_or("setwp needs --file <video, picture, .html file, folder or https:// address>")?;
             Request::SetWallpaper { monitor: flag(rest, "--monitor").unwrap_or_else(|| "*".into()), path: PathBuf::from(file) }
         }
         "closewp" => Request::ClearWallpaper { monitor: flag(rest, "--monitor").unwrap_or_else(|| "*".into()) },

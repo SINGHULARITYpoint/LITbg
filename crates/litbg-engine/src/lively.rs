@@ -10,9 +10,34 @@ use serde::Deserialize;
 
 use crate::config::{Assignment, Config};
 
-/// Lively's WallpaperType values that LITbg can play today.
+/// Lively's WallpaperType values that LITbg can show today.
+const TYPE_WEB: i64 = 1;
+const TYPE_WEB_AUDIO: i64 = 2;
+const TYPE_URL: i64 = 3;
 const TYPE_VIDEO: i64 = 7;
+const TYPE_GIF: i64 = 8;
 const TYPE_VIDEO_STREAM: i64 = 10;
+const TYPE_PICTURE: i64 = 11;
+
+fn safe_name(s: &str) -> String {
+    let n: String = s.chars().map(|c| if c.is_alphanumeric() || " ._-".contains(c) { c } else { '_' }).collect();
+    let n = n.trim().trim_matches('.').to_string();
+    if n.is_empty() { "wallpaper".into() } else { n }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let target = to.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_dir(&e.path(), &target)?;
+        } else {
+            std::fs::copy(e.path(), target)?;
+        }
+    }
+    Ok(())
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -93,28 +118,61 @@ pub fn import(library: &Path) -> Result<(Config, Vec<String>), String> {
             continue;
         };
         let title = info.title.clone().unwrap_or_default();
-        if info.kind != TYPE_VIDEO && info.kind != TYPE_VIDEO_STREAM {
-            report.push(format!("{device}: skipped \"{title}\" (Lively type {}; only video is supported so far)", info.kind));
+        let supported = [TYPE_WEB, TYPE_WEB_AUDIO, TYPE_URL, TYPE_VIDEO, TYPE_GIF, TYPE_VIDEO_STREAM, TYPE_PICTURE];
+        if !supported.contains(&info.kind) {
+            report.push(format!("{device}: skipped \"{title}\" (Lively type {}: apps, game and emulator wallpapers aren't supported)", info.kind));
             continue;
         }
-        let Some(file) = info.file_name else { continue };
-        let path = if info.is_absolute_path { PathBuf::from(&file) } else { folder.join(&file) };
-        if !path.exists() {
-            report.push(format!("{device}: skipped \"{title}\", file missing: {}", path.display()));
-            continue;
-        }
-        let dest = library.join(path.file_name().unwrap_or_default());
-        if !dest.exists() {
-            std::fs::create_dir_all(library).map_err(|e| format!("{}: {e}", library.display()))?;
-            std::fs::copy(&path, &dest).map_err(|e| format!("copy {}: {e}", path.display()))?;
-        }
-        // Keep Lively's preview image next to the video (<stem>.jpg) for the app's library view.
-        if let (Some(thumb), Some(stem)) = (info.thumbnail.as_ref(), dest.file_stem()) {
-            let src = folder.join(thumb);
-            let to = library.join(format!("{}.jpg", stem.to_string_lossy()));
-            if src.exists() && !to.exists() {
-                let _ = std::fs::copy(&src, &to);
+        let Some(file) = info.file_name.clone() else { continue };
+        let thumb_src = info.thumbnail.as_ref().map(|t| folder.join(t)).filter(|t| t.exists());
+        let keep_thumb = |dest: &Path| {
+            if let (Some(src), Some(stem)) = (thumb_src.as_ref(), dest.file_stem()) {
+                let to = library.join(format!("{}.jpg", stem.to_string_lossy()));
+                if !to.exists() {
+                    let _ = std::fs::copy(src, &to);
+                }
             }
+        };
+        let dest = if info.kind == TYPE_URL {
+            // A web address: keep it as a Windows .url shortcut in the library.
+            std::fs::create_dir_all(library).map_err(|e| format!("{}: {e}", library.display()))?;
+            let dest = library.join(format!("{}.url", safe_name(if title.is_empty() { &device } else { &title })));
+            std::fs::write(&dest, format!("[InternetShortcut]\r\nURL={file}\r\n")).map_err(|e| e.to_string())?;
+            dest
+        } else if info.kind == TYPE_WEB || info.kind == TYPE_WEB_AUDIO {
+            if info.is_absolute_path {
+                PathBuf::from(&file)
+            } else {
+                // The page needs its whole folder (scripts, images, fonts), so copy all of it.
+                let name = safe_name(&title).to_string();
+                let name = if name == "wallpaper" { safe_name(&folder.file_name().unwrap_or_default().to_string_lossy()) } else { name };
+                let dest_dir = library.join(&name);
+                if !dest_dir.exists() {
+                    copy_dir(&folder, &dest_dir).map_err(|e| format!("copy {}: {e}", folder.display()))?;
+                    let _ = std::fs::remove_file(dest_dir.join("LivelyInfo.json"));
+                }
+                keep_thumb(&dest_dir);
+                if file.eq_ignore_ascii_case("index.html") { dest_dir } else { dest_dir.join(&file) }
+            }
+        } else {
+            let path = if info.is_absolute_path { PathBuf::from(&file) } else { folder.join(&file) };
+            if !path.exists() {
+                report.push(format!("{device}: skipped \"{title}\", file missing: {}", path.display()));
+                continue;
+            }
+            let dest = library.join(path.file_name().unwrap_or_default());
+            if !dest.exists() {
+                std::fs::create_dir_all(library).map_err(|e| format!("{}: {e}", library.display()))?;
+                std::fs::copy(&path, &dest).map_err(|e| format!("copy {}: {e}", path.display()))?;
+            }
+            keep_thumb(&dest);
+            dest
+        };
+        if info.kind == TYPE_URL {
+            keep_thumb(&dest);
+        }
+        if info.kind == TYPE_WEB || info.kind == TYPE_WEB_AUDIO {
+            report.push(format!("{device}: \"{title}\" is a web wallpaper; Lively's customize sliders and audio reactivity aren't supported yet"));
         }
         report.push(format!("{device}: \"{title}\" -> {}", dest.display()));
         cfg.wallpapers.push(Assignment { monitor: device, path: dest });

@@ -10,6 +10,9 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+mod kind;
+pub use kind::*;
+
 /// File name of the engine program next to the CLI and the app.
 pub const ENGINE_EXE: &str = if cfg!(windows) { "litbg-engine.exe" } else { "litbg-engine" };
 
@@ -69,6 +72,9 @@ pub struct Status {
     pub paused: bool,
     pub monitors: Vec<MonitorStatus>,
     pub ram_mb: f64,
+    /// Memory of the web view helper (and its browser processes) while a web wallpaper is on screen.
+    #[serde(default)]
+    pub web_ram_mb: f64,
     pub config_path: PathBuf,
     pub library_path: PathBuf,
     pub pause_on_maximized: bool,
