@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>LITbg sample: aurora</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05060f; overflow: hidden; }
+  canvas { width: 100%; height: 100%; display: block; }
+  .tag { position: fixed; left: 24px; bottom: 20px; font: 600 14px system-ui, sans-serif; color: #7f8bb8; letter-spacing: .08em; }
+</style>
+<canvas id="c"></canvas>
+<div class="tag">LITbg · HTML wallpaper sample</div>
+<script>
+  const c = document.getElementById("c"), g = c.getContext("2d");
+  function fit() { c.width = innerWidth; c.height = innerHeight; }
+  addEventListener("resize", fit); fit();
+  const hues = [150, 190, 270];
+  function frame(t) {
+    g.fillStyle = "#05060f"; g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = "lighter";
+    hues.forEach((h, i) => {
+      const grad = g.createLinearGradient(0, c.height * 0.2, 0, c.height * 0.85);
+      grad.addColorStop(0, `hsla(${h},90%,60%,0)`);
+      grad.addColorStop(0.5, `hsla(${h},90%,60%,0.35)`);
+      grad.addColorStop(1, `hsla(${h},90%,60%,0)`);
+      g.fillStyle = grad;
+      g.beginPath(); g.moveTo(0, c.height);
+      for (let x = 0; x <= c.width; x += 24) {
+        const y = c.height * (0.5 + 0.12 * i - 0.2) + Math.sin(x / 260 + t / 2400 + i * 2) * 70 + Math.sin(x / 90 - t / 1700 + i) * 22;
+        g.lineTo(x, y);
+      }
+      g.lineTo(c.width, c.height); g.closePath(); g.fill();
+    });
+    g.globalCompositeOperation = "source-over";
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>

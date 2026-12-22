@@ -136,7 +136,7 @@ They run in Microsoft Edge WebView2 inside a separate helper, `litbg-web.exe`, s
 - Pictures and GIFs also go through the web view for now. A static picture could be drawn without it; that is on the list.
 - Windows only for now. WebView2 ships with Windows 11 and recent Windows 10.
 
-An example lives in [samples/html/aurora](samples/html/aurora): `litbg setwp --file samples\html\aurora`.
+An example lives in [examples/html/aurora](examples/html/aurora): `litbg setwp --file examples\html\aurora`.
 
 ## How fast
 
