@@ -235,6 +235,11 @@ fn set_settings(pause_on_maximized: Option<bool>, pause_on_battery: Option<bool>
     call(Request::SetSettings { pause_on_maximized, pause_on_battery, release_after_secs }).map(|_| ())
 }
 
+#[tauri::command(async)]
+fn set_taskbar(mode: Option<String>, tint: Option<String>, hide_line: Option<bool>) -> Result<(), String> {
+    call(Request::SetTaskbar { mode, tint, hide_line }).map(|_| ())
+}
+
 // Commands run off the UI thread so pipe calls never freeze the window.
 #[tauri::command(async)]
 fn import_lively() -> Result<Vec<String>, String> {
@@ -297,6 +302,7 @@ fn main() {
             clear_wallpaper,
             set_paused,
             set_settings,
+            set_taskbar,
             import_lively,
             quit_engine,
             autostart,

@@ -48,6 +48,14 @@ function renderStatus() {
   $("pause").textContent = s.user_paused ? "Resume" : "Pause";
   $("maximized").checked = s.pause_on_maximized;
   $("battery").checked = s.pause_on_battery;
+  const tbOk = s.taskbar !== "Windows only";
+  $("taskbar-row").hidden = !tbOk;
+  $("taskbar-line-row").hidden = !tbOk;
+  if (tbOk) {
+    if (document.activeElement !== $("taskbar-mode")) $("taskbar-mode").value = s.taskbar_mode || "off";
+    $("taskbar-line").checked = !!s.taskbar_hide_line;
+    $("taskbar-note").textContent = s.taskbar && s.taskbar !== "off" ? "Now: " + s.taskbar : "Makes the Windows taskbar see-through, without a separate program.";
+  }
   if (document.activeElement !== $("release")) $("release").value = s.release_after_secs;
 
   const box = $("monitors");
@@ -211,6 +219,8 @@ $("import").onclick = async () => {
 };
 
 $("maximized").onchange = (e) => run("set_settings", { pauseOnMaximized: e.target.checked }, "Saved");
+$("taskbar-mode").onchange = (e) => run("set_taskbar", { mode: e.target.value }, "Saved");
+$("taskbar-line").onchange = (e) => run("set_taskbar", { hideLine: e.target.checked }, "Saved");
 $("battery").onchange = (e) => run("set_settings", { pauseOnBattery: e.target.checked }, "Saved");
 $("release").onchange = (e) => run("set_settings", { releaseAfterSecs: Number(e.target.value) }, "Saved");
 $("autostart").onchange = (e) =>
