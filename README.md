@@ -80,7 +80,9 @@ heavy out of the way:
 LITbg currently needs Windows 10 or 11 (Linux and macOS are planned, see [docs/PLATFORMS.md](docs/PLATFORMS.md)) with a GPU that decodes your video's codec (any recent NVIDIA, AMD or Intel GPU for H.264 and HEVC).
 The control panel uses WebView2, which ships with Windows 11.
 
-Until the first release, build from source with [Rust](https://rustup.rs) (stable, 2024 edition):
+**Installer:** download `LITbg-<version>-windows-x64-setup.exe` from the [latest release](https://github.com/SINGHULARITYpoint/LITbg/releases/latest) and run it. It installs just for you (no administrator rights), adds a Start menu entry, can add the `litbg` command to your PATH, and uninstalls cleanly from Windows Settings. Each release also lists a SHA-256 checksum, and there is a plain zip if you prefer. Windows may show a "Windows protected your PC" warning because the installer isn't code-signed yet; choose *More info*, then *Run anyway*, after checking the checksum.
+
+Or build from source with [Rust](https://rustup.rs) (stable, 2024 edition):
 
 ```powershell
 git clone https://github.com/SINGHULARITYpoint/LITbg
