@@ -11,3 +11,6 @@ pub static USER_PAUSED: AtomicBool = AtomicBool::new(false);
 pub static LOCKED: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 pub static DISPLAY_OFF: AtomicBool = AtomicBool::new(false);
+
+/// Set when the translucent taskbar settings changed.
+pub static TASKBAR_DIRTY: AtomicBool = AtomicBool::new(false);

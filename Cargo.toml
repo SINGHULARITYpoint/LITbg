@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/litbg-engine", "crates/litbg-ipc", "crates/litbg-cli", "crates/litbg-ui", "crates/litbg-web"]
+members = ["crates/litbg-engine", "crates/litbg-ipc", "crates/litbg-cli", "crates/litbg-ui", "crates/litbg-web", "crates/litbg-tap", "crates/litbg-taskbar"]
 
 [workspace.package]
 version = "0.1.1"
@@ -14,3 +14,10 @@ lto = "fat"
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# The DLL that runs inside Explorer must unwind on a panic (catch_unwind), not abort Explorer.
+# Build it with: cargo build --profile tap -p litbg-tap
+[profile.tap]
+inherits = "release"
+panic = "unwind"
+lto = "thin"

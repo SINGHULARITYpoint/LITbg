@@ -138,6 +138,18 @@ They run in Microsoft Edge WebView2 inside a separate helper, `litbg-web.exe`, s
 
 An example lives in [examples/html/aurora](examples/html/aurora): `litbg setwp --file examples\html\aurora`.
 
+## Translucent taskbar (Windows)
+
+```
+litbg taskbar clear                      # see-through
+litbg taskbar acrylic --tint 80000000    # frosted, half-black (AARRGGBB)
+litbg taskbar solid --tint CC101018
+litbg taskbar acrylic --line hide        # also hide the taskbar's top line
+litbg taskbar off
+```
+
+It is also in the app's settings. On Windows 11 the taskbar is drawn inside Explorer, so the engine loads a small DLL there (the same technique as TranslucentTB). It does nothing until you turn it on, restores the taskbar when the engine exits, and costs no extra process. Details and limits: [docs/TASKBAR.md](docs/TASKBAR.md).
+
 ## How fast
 
 <p align="center">

@@ -48,6 +48,15 @@ pub enum Request {
         pause_on_battery: Option<bool>,
         release_after_secs: Option<u64>,
     },
+    /// Translucent taskbar (Windows). `mode`: off, clear, solid, acrylic. `tint`: AARRGGBB hex.
+    SetTaskbar {
+        mode: Option<String>,
+        tint: Option<String>,
+        hide_line: Option<bool>,
+        /// Look while a window is maximized: same, off, clear, solid, acrylic.
+        #[serde(default)]
+        maximized: Option<String>,
+    },
     ImportLively,
     Reload,
     Quit,
@@ -75,6 +84,17 @@ pub struct Status {
     /// Memory of the web view helper (and its browser processes) while a web wallpaper is on screen.
     #[serde(default)]
     pub web_ram_mb: f64,
+    /// What the translucent taskbar is doing, in words ("off", "acrylic, active", "acrylic, waiting for Explorer"...).
+    #[serde(default)]
+    pub taskbar: String,
+    #[serde(default)]
+    pub taskbar_mode: String,
+    #[serde(default)]
+    pub taskbar_tint: String,
+    #[serde(default)]
+    pub taskbar_hide_line: bool,
+    #[serde(default)]
+    pub taskbar_maximized: String,
     pub config_path: PathBuf,
     pub library_path: PathBuf,
     pub pause_on_maximized: bool,

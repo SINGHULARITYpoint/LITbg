@@ -14,6 +14,8 @@ litbg - control the LITbg wallpaper engine
   litbg closewp [--monitor M]               remove the wallpaper (default: all monitors)
   litbg pause | play                        pause or resume playback
   litbg settings [--pause-on-maximized true|false] [--pause-on-battery true|false] [--release-after SECS]
+  litbg taskbar off|clear|solid|acrylic [--tint AARRGGBB] [--line show|hide] [--maximized same|off|clear|solid|acrylic]
+                                            Windows: make the taskbar see-through (needs litbg_tap.dll next to the engine)
   litbg import-lively                       copy Lively's current wallpapers into LITbg
   litbg reload                              re-read config.json
   litbg start                               start the engine if it isn't running
@@ -68,6 +70,9 @@ fn print_status(r: &Response) {
     }
     println!("  pause on maximized: {}  pause on battery: {}  release after: {}s",
         s.pause_on_maximized, s.pause_on_battery, s.release_after_secs);
+    if !s.taskbar.is_empty() && s.taskbar != "off" {
+        println!("  translucent taskbar: {}", s.taskbar);
+    }
     println!("  config: {}", s.config_path.display());
 }
 
@@ -91,6 +96,20 @@ fn run(args: Vec<String>) -> Result<(), String> {
             pause_on_battery: parse_bool(flag(rest, "--pause-on-battery"))?,
             release_after_secs: flag(rest, "--release-after").map(|v| v.parse().map_err(|_| "bad --release-after")).transpose()?,
         },
+        "taskbar" => {
+            let mode = rest.first().filter(|a| !a.starts_with("--")).cloned();
+            let hide_line = match flag(rest, "--line").as_deref() {
+                None => None,
+                Some("hide") => Some(true),
+                Some("show") => Some(false),
+                Some(o) => return Err(format!("--line takes show or hide, not {o}")),
+            };
+            let maximized = flag(rest, "--maximized");
+            if mode.is_none() && hide_line.is_none() && maximized.is_none() && flag(rest, "--tint").is_none() {
+                return Err("usage: litbg taskbar off|clear|solid|acrylic [--tint AARRGGBB] [--line show|hide] [--maximized ...]".into());
+            }
+            Request::SetTaskbar { mode, tint: flag(rest, "--tint"), hide_line, maximized }
+        }
         "import-lively" => Request::ImportLively,
         "reload" => Request::Reload,
         "quit" | "exit" => Request::Quit,

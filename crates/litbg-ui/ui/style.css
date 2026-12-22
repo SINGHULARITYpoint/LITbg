@@ -98,6 +98,11 @@ input[type=number] {
   width: 76px; font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--panel-2); color: var(--text); font-variant-numeric: tabular-nums;
 }
+select {
+  font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--panel-2); color: var(--text);
+}
+[hidden] { display: none !important; }
 input[type=checkbox] {
   appearance: none; flex: none; width: 40px; height: 24px; border-radius: 999px; background: #2e2866;
   position: relative; cursor: pointer; transition: background .15s; margin: 0;

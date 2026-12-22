@@ -35,6 +35,8 @@ mod lively;
 #[cfg(windows)]
 mod surface;
 #[cfg(windows)]
+mod taskbar;
+#[cfg(windows)]
 mod web;
 
 #[cfg(windows)]

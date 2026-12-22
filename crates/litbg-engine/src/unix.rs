@@ -192,6 +192,7 @@ fn run(
                     visible: backend.visible_devices(),
                     idle,
                     web_ram_mb: 0.0,
+                    taskbar_note: "Windows only".into(),
                 };
                 let (resp, rebuild) = commands::handle(inc.req, &mut ctx);
                 if rebuild {

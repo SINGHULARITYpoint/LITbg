@@ -19,6 +19,8 @@ pub struct Ctx<'a> {
     pub idle: bool,
     /// Memory used by the web view helper right now, in MB (0 when none is running).
     pub web_ram_mb: f64,
+    /// What the translucent taskbar is doing ("off", "acrylic, active", ...).
+    pub taskbar_note: String,
 }
 
 pub fn library_dir(cfg_path: &Path) -> PathBuf {
@@ -86,6 +88,11 @@ pub fn status(ctx: &Ctx) -> Status {
             .collect(),
         ram_mb,
         web_ram_mb: ctx.web_ram_mb,
+        taskbar: ctx.taskbar_note.clone(),
+        taskbar_mode: ctx.cfg.taskbar.mode.clone(),
+        taskbar_tint: ctx.cfg.taskbar.tint.clone(),
+        taskbar_hide_line: ctx.cfg.taskbar.hide_line,
+        taskbar_maximized: ctx.cfg.taskbar.maximized.clone(),
         config_path: ctx.cfg_path.to_path_buf(),
         library_path: library_dir(ctx.cfg_path),
         pause_on_maximized: ctx.cfg.pause_on_maximized,
@@ -177,6 +184,44 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, bool) {
                 Err(e) => (Response::err(e), false),
             }
         }
+        Request::SetTaskbar { mode, tint, hide_line, maximized } => {
+            #[cfg(not(windows))]
+            {
+                let _ = (mode, tint, hide_line, maximized);
+                return (Response::err("the translucent taskbar is Windows only"), false);
+            }
+            #[cfg(windows)]
+            {
+                if let Some(m) = mode {
+                    let m = m.to_ascii_lowercase();
+                    if !["off", "clear", "solid", "acrylic"].contains(&m.as_str()) {
+                        return (Response::err("mode must be off, clear, solid or acrylic"), false);
+                    }
+                    ctx.cfg.taskbar.mode = m;
+                }
+                if let Some(t) = tint {
+                    if t.len() != 8 || u32::from_str_radix(&t, 16).is_err() {
+                        return (Response::err("tint must be 8 hex digits, AARRGGBB (for example 80000000)"), false);
+                    }
+                    ctx.cfg.taskbar.tint = t.to_ascii_uppercase();
+                }
+                if let Some(m) = maximized {
+                    let m = m.to_ascii_lowercase();
+                    if !["same", "off", "clear", "solid", "acrylic"].contains(&m.as_str()) {
+                        return (Response::err("maximized must be same, off, clear, solid or acrylic"), false);
+                    }
+                    ctx.cfg.taskbar.maximized = m;
+                }
+                if let Some(h) = hide_line {
+                    ctx.cfg.taskbar.hide_line = h;
+                }
+                crate::state::TASKBAR_DIRTY.store(true, std::sync::atomic::Ordering::SeqCst);
+                match save(ctx) {
+                    Ok(()) => (Response::ok(), false),
+                    Err(e) => (Response::err(e), false),
+                }
+            }
+        }
         Request::ImportLively => match import_lively(ctx.cfg_path) {
             Ok((imported, report)) => {
                 *ctx.video_override = None;
@@ -194,6 +239,8 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, bool) {
         Request::Reload => match Config::load(ctx.cfg_path) {
             Some(c) => {
                 *ctx.cfg = c;
+                #[cfg(windows)]
+                crate::state::TASKBAR_DIRTY.store(true, std::sync::atomic::Ordering::SeqCst);
                 (Response::ok(), true)
             }
             None => (Response::err(format!("could not read {}", ctx.cfg_path.display())), false),
