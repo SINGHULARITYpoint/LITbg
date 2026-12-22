@@ -24,6 +24,8 @@ fn infos(monitors: &[desktop::Monitor]) -> Vec<MonitorInfo> {
     monitors.iter().map(|m| m.info()).collect()
 }
 use engine::Engine;
+use litbg_ipc::{Kind, kind_of};
+use web::WebHost;
 
 
 unsafe extern "system" fn ctrl_handler(_: u32) -> BOOL {
@@ -134,6 +136,13 @@ fn main() {
     }
 }
 
+/// Splits the plan into what the video engine plays and what the web helper shows.
+type Plan = Vec<(String, PathBuf)>;
+
+fn split_plan(plan: &[(String, PathBuf)]) -> (Plan, Plan) {
+    plan.iter().cloned().partition(|(_, p)| kind_of(p) == Some(Kind::Video))
+}
+
 fn clean_path(p: PathBuf) -> PathBuf {
     PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\").to_string())
 }
@@ -230,10 +239,13 @@ fn main_loop(
     let start = Instant::now();
     let mut monitors = desktop::monitors();
     let mut plan = make_plan(&cfg, video.as_ref(), &infos(&monitors));
+    let (mut video_plan, mut web_plan) = split_plan(&plan);
     if plan.is_empty() {
         eprintln!("nothing assigned yet: use `litbg setwp`, the LITbg app, or --import-lively");
     }
     let mut engine: Option<Engine> = None;
+    let mut web: Option<WebHost> = None;
+    let mut web_covered = false;
     let mut idle_since: Option<Instant> = None;
     let mut idle = false;
     let mut trim_at: Option<Instant> = None;
@@ -243,6 +255,7 @@ fn main_loop(
     let mut last_ws_check = Instant::now();
     let mut presented_at_stats = 0u64;
     let mut build_failures = 0u32;
+    let mut web_failures = 0u32;
     let mut retry_at = Instant::now();
 
     while !QUIT.load(Ordering::SeqCst) {
@@ -258,13 +271,21 @@ fn main_loop(
                 cfg_path,
                 video_override: &mut video,
                 monitors: &infos(&monitors),
-                visible: engine.as_ref().map(|e| e.visible_devices()).unwrap_or_default(),
+                visible: engine
+                    .as_ref()
+                    .map(|e| e.visible_devices())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .chain(web.as_ref().map(|w| w.devices()).unwrap_or_default())
+                    .collect(),
                 idle,
+                web_ram_mb: web.as_ref().map(|w| w.memory_mb()).unwrap_or(0.0),
             };
             let (resp, rebuild) = commands::handle(inc.req, &mut ctx);
             if rebuild {
                 REBUILD.store(true, Ordering::SeqCst);
                 build_failures = 0;
+                web_failures = 0;
             }
             let _ = inc.reply.send(resp);
         }
@@ -272,22 +293,33 @@ fn main_loop(
         if REBUILD.swap(false, Ordering::SeqCst) {
             eprintln!("rebuilding (display, Explorer or settings changed)");
             engine = None;
+            web = None;
             monitors = desktop::monitors();
             plan = make_plan(&cfg, video.as_ref(), &infos(&monitors));
+            (video_plan, web_plan) = split_plan(&plan);
             retry_at = Instant::now() + Duration::from_millis(300);
         }
 
-        let mut all_covered = idle_since.is_some() && engine.is_none();
+        let covered_by_plan = |p: &[(String, PathBuf)]| {
+            monitors
+                .iter()
+                .filter(|m| p.iter().any(|(d, _)| *d == m.device))
+                .all(|m| desktop::monitor_covered(m, HWND::default(), cfg.pause_on_maximized))
+        };
+        let mut video_covered = video_plan.is_empty() || (idle_since.is_some() && engine.is_none());
         if last_check.elapsed() >= Duration::from_millis(500) {
             last_check = Instant::now();
-            all_covered = !args.no_pause
-                && match engine.as_mut() {
-                    Some(e) => e.update_coverage(cfg.pause_on_maximized),
-                    None => monitors.iter().filter(|m| plan.iter().any(|(d, _)| *d == m.device)).all(|m| desktop::monitor_covered(m, HWND::default(), cfg.pause_on_maximized)),
-                };
+            video_covered = video_plan.is_empty()
+                || (!args.no_pause
+                    && match engine.as_mut() {
+                        Some(e) => e.update_coverage(cfg.pause_on_maximized),
+                        None => covered_by_plan(&video_plan),
+                    });
+            web_covered = web_plan.is_empty() || (!args.no_pause && covered_by_plan(&web_plan));
         } else if let Some(e) = engine.as_ref() {
-            all_covered = !args.no_pause && e.groups.iter().all(|g| g.surfaces.iter().all(|s| s.covered));
+            video_covered = !args.no_pause && e.groups.iter().all(|g| g.surfaces.iter().all(|s| s.covered));
         }
+        let all_covered = video_covered && (web_plan.is_empty() || web_covered);
         let paused = control::USER_PAUSED.load(Ordering::SeqCst)
             || (!args.no_pause
                 && (control::LOCKED.load(Ordering::SeqCst)
@@ -306,12 +338,40 @@ fn main_loop(
                 engine = None;
                 trim_at = Some(Instant::now());
             }
+            if let Some(w) = web.as_mut() {
+                w.set_visible(false);
+                if plan.is_empty() || since.elapsed() >= release_after {
+                    eprintln!("paused for {}s: closing the web view", release_after.as_secs());
+                    web = None;
+                }
+            }
         } else {
             if idle_since.take().is_some() {
                 eprintln!("resumed");
             }
-            if engine.is_none() && Instant::now() >= retry_at && build_failures < 5 {
-                match Engine::build(&plan, &monitors) {
+            if let Some(w) = web.as_mut() {
+                w.set_visible(true);
+                if w.any_exited() {
+                    eprintln!("the web view closed: restarting it");
+                    web = None;
+                    retry_at = Instant::now() + Duration::from_secs(2);
+                }
+            }
+            if web.is_none() && !web_plan.is_empty() && Instant::now() >= retry_at && web_failures < 5 {
+                match WebHost::build(&web_plan, &monitors) {
+                    Ok(w) => {
+                        web = Some(w);
+                        web_failures = 0;
+                    }
+                    Err(e) => {
+                        web_failures += 1;
+                        eprintln!("could not start the web wallpaper ({e}); attempt {web_failures} of 5");
+                        retry_at = Instant::now() + Duration::from_secs(3);
+                    }
+                }
+            }
+            if engine.is_none() && !video_plan.is_empty() && Instant::now() >= retry_at && build_failures < 5 {
+                match Engine::build(&video_plan, &monitors) {
                     Ok(e) => {
                         loops_seen = e.loops();
                         engine = Some(e);
@@ -373,5 +433,6 @@ fn main_loop(
         }
     }
     drop(engine);
+    drop(web);
     Ok(())
 }

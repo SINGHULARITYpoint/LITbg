@@ -1,0 +1,12 @@
+[package]
+name = "litbg-web"
+description = "Web view helper for LITbg: draws HTML pages, web addresses and pictures as wallpapers. Started by the engine only while one is on screen."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+litbg-ipc = { path = "../litbg-ipc" }
+tao = "0.38"
+wry = "0.58"

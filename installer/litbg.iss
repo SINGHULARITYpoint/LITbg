@@ -35,6 +35,7 @@ Name: "addpath"; Description: "Add the &litbg command to PATH"; Flags: checkedon
 [Files]
 Source: "..\target\release\litbg-app.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\litbg-engine.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\litbg-web.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\litbg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion

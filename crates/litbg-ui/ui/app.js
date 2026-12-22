@@ -43,8 +43,8 @@ function renderStatus() {
   const label = s.user_paused ? "Paused" : s.paused ? "Paused, covered" : "Playing";
   $("state-text").textContent = label;
   state.className = "state " + (s.paused || s.user_paused ? "paused" : "playing");
-  $("ram").textContent = `${s.ram_mb.toFixed(1)} MB`;
-  $("ram").title = "Memory used by the wallpaper engine";
+  $("ram").textContent = s.web_ram_mb > 0 ? `${s.ram_mb.toFixed(1)} MB + ${Math.round(s.web_ram_mb)} MB web view` : `${s.ram_mb.toFixed(1)} MB`;
+  $("ram").title = s.web_ram_mb > 0 ? "Engine memory, plus the web view used by HTML, picture and web-address wallpapers" : "Memory used by the wallpaper engine";
   $("pause").textContent = s.user_paused ? "Resume" : "Pause";
   $("maximized").checked = s.pause_on_maximized;
   $("battery").checked = s.pause_on_battery;
@@ -88,6 +88,7 @@ function renderLibrary() {
   const grid = $("library");
   grid.replaceChildren();
   $("empty").classList.toggle("hidden", libraryItems.length > 0);
+  $("web-note").classList.toggle("hidden", !libraryItems.some((i) => i.kind !== "video"));
   const active = activePaths();
   for (const item of libraryItems) {
     const card = document.createElement("div");
@@ -116,15 +117,19 @@ function renderLibrary() {
     title.title = item.path;
     const size = document.createElement("span");
     size.className = "size num";
-    size.textContent = `${item.size_mb.toFixed(1)} MB`;
+    size.textContent = item.size_mb < 0.1 ? "< 0.1 MB" : `${item.size_mb.toFixed(1)} MB`;
     meta.append(title, size);
+    const kind = document.createElement("span");
+    kind.className = "kind";
+    kind.textContent = item.kind;
+    card.append(kind);
     const remove = document.createElement("button");
     remove.className = "remove";
     remove.textContent = "Remove";
     remove.onclick = async (ev) => {
       ev.stopPropagation();
-      if (active.has(item.path)) { toast("That video is on a screen right now. Pick another one first.", true); return; }
-      await run("remove_video", { path: item.path }, `Removed ${item.name}`);
+      if (active.has(item.path)) { toast("That wallpaper is on a screen right now. Pick another one first.", true); return; }
+      await run("remove_wallpaper", { path: item.path }, `Removed ${item.name}`);
       await refreshLibrary();
     };
     card.append(thumb, meta, remove);
@@ -161,13 +166,40 @@ $("pause").onclick = async () => {
 $("add").onclick = async () => {
   const picked = await dialog.open({
     multiple: true,
-    title: "Add videos to LITbg",
-    filters: [{ name: "Videos", extensions: ["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv"] }],
+    title: "Add wallpapers to LITbg",
+    filters: [
+      { name: "Wallpapers", extensions: ["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "gif", "png", "jpg", "jpeg", "webp", "bmp", "apng", "avif", "html", "htm"] },
+      { name: "Videos", extensions: ["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv"] },
+      { name: "Pictures and GIFs", extensions: ["gif", "png", "jpg", "jpeg", "webp", "bmp", "apng", "avif"] },
+      { name: "HTML pages", extensions: ["html", "htm"] },
+    ],
   });
   if (!picked) return;
   const paths = Array.isArray(picked) ? picked : [picked];
-  const n = await run("add_videos", { paths });
-  toast(n ? `Added ${n} video(s)` : "Those videos are already in the library");
+  const n = await run("add_wallpapers", { paths });
+  toast(n ? `Added ${n} wallpaper(s)` : "Those are already in the library");
+  refreshLibrary();
+};
+
+$("add-folder").onclick = async () => {
+  const picked = await dialog.open({ directory: true, multiple: false, title: "Choose a folder that contains index.html" });
+  if (!picked) return;
+  const n = await run("add_wallpapers", { paths: [picked] });
+  toast(n ? "Added the HTML wallpaper" : "That folder is already in the library");
+  refreshLibrary();
+};
+
+$("add-url").onclick = () => {
+  $("url-form").classList.toggle("hidden");
+  if (!$("url-form").classList.contains("hidden")) $("url-address").focus();
+};
+$("url-cancel").onclick = () => $("url-form").classList.add("hidden");
+$("url-form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  await run("add_web_address", { name: $("url-name").value, url: $("url-address").value }, "Added the web address");
+  $("url-name").value = "";
+  $("url-address").value = "";
+  $("url-form").classList.add("hidden");
   refreshLibrary();
 };
 

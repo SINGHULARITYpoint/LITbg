@@ -9,8 +9,6 @@ use crate::config::{Assignment, Config};
 use crate::shared::MonitorInfo as Monitor;
 use crate::shared;
 
-pub const VIDEO_EXTS: &[&str] = &["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv"];
-
 pub struct Ctx<'a> {
     pub cfg: &'a mut Config,
     pub cfg_path: &'a Path,
@@ -19,6 +17,8 @@ pub struct Ctx<'a> {
     /// Device names of monitors currently showing frames.
     pub visible: Vec<String>,
     pub idle: bool,
+    /// Memory used by the web view helper right now, in MB (0 when none is running).
+    pub web_ram_mb: f64,
 }
 
 pub fn library_dir(cfg_path: &Path) -> PathBuf {
@@ -85,6 +85,7 @@ pub fn status(ctx: &Ctx) -> Status {
             })
             .collect(),
         ram_mb,
+        web_ram_mb: ctx.web_ram_mb,
         config_path: ctx.cfg_path.to_path_buf(),
         library_path: library_dir(ctx.cfg_path),
         pause_on_maximized: ctx.cfg.pause_on_maximized,
@@ -98,13 +99,27 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, bool) {
     match req {
         Request::Status => (Response { status: Some(status(ctx)), ..Response::ok() }, false),
         Request::SetWallpaper { monitor, path } => {
-            let path = match std::fs::canonicalize(&path) {
-                Ok(p) => PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\").to_string()),
-                Err(e) => return (Response::err(format!("{}: {e}", path.display())), false),
+            // A web address is kept as typed; anything else must be a real file or folder.
+            let path = if litbg_ipc::is_url(&path.to_string_lossy()) {
+                PathBuf::from(path.to_string_lossy().trim())
+            } else {
+                match std::fs::canonicalize(&path) {
+                    Ok(p) => PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\").to_string()),
+                    Err(e) => return (Response::err(format!("{}: {e}", path.display())), false),
+                }
             };
-            let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-            if !VIDEO_EXTS.contains(&ext.as_str()) {
-                return (Response::err(format!("not a supported video file: {}", path.display())), false);
+            if litbg_ipc::kind_of(&path).is_none() {
+                return (
+                    Response::err(format!(
+                        "not something LITbg can show: {} (use a video, a picture or GIF, an .html file, a folder with index.html, or a web address)",
+                        path.display()
+                    )),
+                    false,
+                );
+            }
+            #[cfg(not(windows))]
+            if litbg_ipc::kind_of(&path) != Some(litbg_ipc::Kind::Video) {
+                return (Response::err("web pages and pictures can only be shown on Windows so far; use a video here"), false);
             }
             let devices = match resolve(ctx.monitors, &monitor) {
                 Ok(d) => d,

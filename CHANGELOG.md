@@ -4,6 +4,11 @@ All notable changes to LITbg. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Added
+- HTML, picture/GIF and web-address wallpapers (Windows), drawn by a new helper `litbg-web.exe` that the engine runs only while one is on screen (about 50 MB per screen; the video engine is unchanged). Add them from the app (Add files, Add HTML folder, Add web address) or with `litbg setwp`.
+- Lively import now brings over web, URL, GIF and picture wallpapers (without Lively's customize sliders).
+- The status line and the app show the web view's memory next to the engine's.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added

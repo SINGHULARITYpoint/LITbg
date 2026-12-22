@@ -9,6 +9,7 @@ LITbg 1.0 will not ship until it works on Windows, Linux and macOS. This is wher
 | Control socket (engine side) | named pipe, works | Unix socket, works (tested in CI) | Unix socket, works (tested in CI) |
 | Engine starts, stores settings, answers commands | works | works | works |
 | Finds screens | works | works on Wayland (tested in headless Sway) | not written |
+| HTML, picture and web-address wallpapers | **works** (separate `litbg-web` helper with WebView2) | not written | not written |
 | Draws video behind the desktop | **works** | **works on Sway and other `wlr-layer-shell` desktops (tested in headless Sway in CI, software decoding)**; GNOME, X11 and real-GPU decoding untested | **not written** |
 | Memory and speed measured | yes ([BENCHMARKS.md](BENCHMARKS.md)) | no | no |
 

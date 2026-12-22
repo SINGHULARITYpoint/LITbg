@@ -37,8 +37,7 @@
 
 > [!NOTE]
 > LITbg is **pre-alpha**. Video wallpapers work well on the author's machine (RTX 4070 laptop, two screens, Windows 11).
-> There is no installer or signed release yet, so for now you build it yourself (it takes about two minutes).
-> HTML wallpapers are not supported yet. See [Status](#status).
+> The installer isn't code-signed yet. HTML, picture and web-address wallpapers work but are new (see [Web wallpapers](#web-wallpapers-html-pictures-web-addresses)).
 >
 > **Windows first.** 1.0 will not ship until Windows, Linux and macOS all work. Today the code builds on all three in CI. Windows is the finished engine. Linux draws wallpapers on Sway-style (`wlr-layer-shell`) desktops, tested only in a virtual desktop so far. The macOS engine starts and takes commands but draws nothing yet. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
@@ -91,12 +90,13 @@ cargo build --release
 .\target\release\litbg-app.exe
 ```
 
-That gives you three programs in `target\release`:
+That gives you four programs in `target\release`:
 
 | Program | What it is | RAM |
 |---|---|---|
 | `litbg-engine.exe` (0.4 MB) | The always-on engine. Tray icon: right-click to pause or exit. | about 20 MB playing 4K on two screens, 2 MB paused |
 | `litbg-app.exe` (4.5 MB) | The Tauri control panel. Starts the engine for you. | about 80 MB while open, 0 MB when closed |
+| `litbg-web.exe` (0.6 MB) | Draws HTML, picture and web-address wallpapers. The engine starts it only while one is on screen. | about 50 MB per screen (a web view), 0 MB when none is showing |
 | `litbg.exe` (0.3 MB) | The command line, for scripts and hotkeys. | runs and exits |
 
 Coming from Lively? Click **Import from Lively** in the app, or run `litbg import-lively`. It copies the video wallpapers
@@ -104,7 +104,7 @@ from your current Lively layout into LITbg's library. Lively stays installed and
 
 ## Use it
 
-In the app: pick a screen (or **All screens**), then click a video. **Add videos…** copies files into the library.
+In the app: pick a screen (or **All screens**), then click a wallpaper. **Add files**, **Add HTML folder** and **Add web address** put things into the library.
 mp4 (H.264 and HEVC) is what's been tested. mkv, webm and mov are accepted too if Windows has a decoder for them.
 
 From the command line, with the same command names as Lively's CLI where they overlap:
@@ -112,6 +112,8 @@ From the command line, with the same command names as Lively's CLI where they ov
 ```powershell
 litbg start                                         # start the engine
 litbg setwp --file C:\clips\rain.mp4 --monitor 2    # one screen: 1, 2, \\.\DISPLAY2, or * for all
+litbg setwp --file C:\sites\aurora                    # a folder with index.html, an .html file, a picture/GIF,
+litbg setwp --file https://example.com               # ...or a web address
 litbg closewp --monitor 2                           # clear one screen
 litbg pause                                         # and: litbg play
 litbg status                                        # screens, what plays where, engine RAM
@@ -122,6 +124,19 @@ litbg quit                                          # stop the engine, restore y
 
 Settings live in `%APPDATA%\LITbg\config.json` and the library in `%APPDATA%\LITbg\library`.
 Start with Windows is a checkbox in the app (or `litbg-engine --autostart on`).
+
+## Web wallpapers (HTML, pictures, web addresses)
+
+LITbg also shows **HTML wallpapers** (an `.html` file, or a folder with `index.html` and its scripts and images), **pictures and GIFs**, and **web addresses**.
+They run in Microsoft Edge WebView2 inside a separate helper, `litbg-web.exe`, so the video engine keeps its small footprint.
+
+- **Memory:** a web view costs far more than video. Measured here: about 100 MB for two screens (about 50 MB per screen) on top of the engine. It exists only while one of these wallpapers is on screen, and goes away after the "release after" delay when the screens are covered or paused. Video wallpapers are unaffected.
+- **Sound is muted**, and pages can't see your files outside their own folder.
+- **Lively import** brings over web, URL, GIF and picture wallpapers too (the whole page folder is copied). Lively's customize sliders and audio-reactive data aren't supported yet, so pages that depend on them show their default look.
+- Pictures and GIFs also go through the web view for now. A static picture could be drawn without it; that is on the list.
+- Windows only for now. WebView2 ships with Windows 11 and recent Windows 10.
+
+An example lives in [examples/html/aurora](examples/html/aurora): `litbg setwp --file examples\html\aurora`.
 
 ## How fast
 
@@ -185,13 +200,13 @@ Crates: [`litbg-engine`](crates/litbg-engine), [`litbg-ipc`](crates/litbg-ipc) (
 
 ## Status
 
-LITbg is young and moving fast. What works today: GPU video wallpapers on any number of screens, per-screen assignment,
+LITbg is young and moving fast. What works today: GPU video wallpapers on any number of screens, HTML, picture and web-address wallpapers (new), per-screen assignment,
 the pause rules above, Lively import, the CLI, the control panel and start with Windows. Explorer restarts and display
 changes are handled in the code but only lightly tested.
 
 Not done yet:
 
-- HTML and web wallpapers (Lively's biggest category). They will use WebView2 in a separate process, so they cost memory only while one is active.
+- Lively's customize sliders and audio-reactive data for HTML wallpapers, previews for HTML wallpapers you add yourself, and drawing static pictures without a web view.
 - Thumbnails for videos you add yourself (Lively imports already have them).
 - A signed installer and a winget package.
 - Machines other than the author's: AMD and Intel GPUs, 4K60 on older cards, mixed-DPI setups and monitor hot-plug are only lightly tested. Bug reports with `litbg status` output are very welcome.

@@ -45,6 +45,7 @@ Run the engine against a throwaway config so you don't touch your real settings:
 | `crates/litbg-engine` | The always-on engine: desktop host, video, scheduler, tray, pipe server |
 | `crates/litbg-ipc` | The pipe protocol and client, shared by the CLI and the app |
 | `crates/litbg-cli` | `litbg.exe` |
+| `crates/litbg-web` | `litbg-web.exe`, the web view helper for HTML, picture and web-address wallpapers |
 | `crates/litbg-ui` | `litbg-app.exe`, the Tauri 2 control panel (plain HTML/JS in `ui/`) |
 | `bench/` | PowerShell benchmarks and a window capture helper |
 | `docs/` | Plan, phase results and the end-to-end benchmark |
