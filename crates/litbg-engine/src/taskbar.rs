@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use litbg_taskbar::inject::inject_raw;
 use litbg_taskbar::shared::{self, Owner, Settings};
-use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClassNameW, GetForegroundWindow, IsZoomed};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClassNameW, IsZoomed};
 use windows::core::{PCWSTR, w};
 
 use crate::config::TaskbarConfig;
@@ -72,16 +72,51 @@ fn prepare_dll() -> Result<PathBuf, String> {
     Ok(dest)
 }
 
-/// A maximized app window is in front (not the desktop or the taskbar itself).
-fn foreground_zoomed() -> bool {
-    unsafe {
-        let fg = GetForegroundWindow();
-        if fg.0.is_null() || !IsZoomed(fg).as_bool() {
-            return false;
+/// Whether a visible, maximized app window is on the same screen as the taskbar.
+fn foreground_zoomed() -> Option<bool> {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::core::BOOL;
+    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, IsIconic, IsWindowVisible};
+
+    struct Ctx {
+        mon: isize,
+        found: bool,
+    }
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = unsafe { &mut *(lparam.0 as *mut Ctx) };
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() || !IsZoomed(hwnd).as_bool() {
+                return BOOL(1);
+            }
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
+            if cloaked != 0 {
+                return BOOL(1);
+            }
+            let mut buf = [0u16; 64];
+            let n = GetClassNameW(hwnd, &mut buf) as usize;
+            let class = String::from_utf16_lossy(&buf[..n.min(64)]);
+            if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Windows.UI.Core.CoreWindow") {
+                return BOOL(1);
+            }
+            if MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL).0 as isize == ctx.mon {
+                ctx.found = true;
+                return BOOL(0);
+            }
         }
-        let mut buf = [0u16; 64];
-        let n = GetClassNameW(fg, &mut buf) as usize;
-        !matches!(String::from_utf16_lossy(&buf[..n.min(64)]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd")
+        BOOL(1)
+    }
+    let tray = taskbar_hwnd();
+    if tray == 0 {
+        return None;
+    }
+    unsafe {
+        let mon = MonitorFromWindow(HWND(tray as *mut core::ffi::c_void), MONITOR_DEFAULTTONULL).0 as isize;
+        let mut ctx = Ctx { mon, found: false };
+        let _ = EnumWindows(Some(each), LPARAM(&mut ctx as *mut Ctx as isize));
+        Some(ctx.found)
     }
 }
 
@@ -134,7 +169,7 @@ impl Host {
     pub fn apply(&mut self, cfg: &TaskbarConfig) {
         self.mode = cfg.mode.clone();
         self.cfg = cfg.clone();
-        self.zoomed = foreground_zoomed();
+        self.zoomed = foreground_zoomed().unwrap_or(false);
         let settings = settings_from(cfg, self.zoomed);
         if settings.mode == shared::MODE_OFF {
             self.error = None;
@@ -212,7 +247,7 @@ impl Host {
         }
         self.last_tick = Instant::now();
         if self.mode != "off" && self.cfg.maximized != "same" {
-            let z = foreground_zoomed();
+            let z = foreground_zoomed().unwrap_or(self.zoomed);
             if z != self.zoomed {
                 self.zoomed = z;
                 eprintln!("translucent taskbar: maximized window {}", if z { "in front" } else { "gone" });
