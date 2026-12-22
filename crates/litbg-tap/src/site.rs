@@ -19,7 +19,7 @@ use windows::Win32::System::Threading::{
 };
 use windows_core::{BOOL, GUID, HRESULT, IInspectable, IUnknown, Interface, PCWSTR, Ref, implement, w};
 
-use crate::shared::{self, Settings};
+use litbg_taskbar::shared::{self, Settings};
 use crate::xaml::{
     AcrylicBackgroundSource, AcrylicBrush, Brush, DependencyObject, DependencyPropertyChangedCallback,
     DispatcherQueue, DispatcherQueueHandler, FrameworkElement, Rectangle, Shape, SolidColorBrush, VisualTreeHelper,
@@ -64,7 +64,11 @@ pub fn install() {
         let dll: Vec<u16> = path[..n].iter().copied().chain(std::iter::once(0)).collect();
         let pid = std::process::id();
         let dll_addr = dll.as_ptr() as usize;
-        for attempt in 1..=60u32 {
+        // Keep trying for as long as the engine wants the taskbar: right after Explorer starts, its XAML
+        // can take a while to be ready. (Each failure is logged, the first few and then every 20th.)
+        let mut attempt = 0u32;
+        while enabled() {
+            attempt += 1;
             // XAML diagnostics can only be set up once per thread, so each try gets a fresh thread.
             let hr = std::thread::spawn(move || {
                 let conn: Vec<u16> = format!("VisualDiagConnection{attempt}\0").encode_utf16().collect();
@@ -76,13 +80,12 @@ pub fn install() {
                 log(&format!("InitializeXamlDiagnosticsEx ok on attempt {attempt}"));
                 return;
             }
-            std::thread::sleep(Duration::from_millis(500));
+            if attempt <= 3 || attempt.is_multiple_of(20) {
+                log(&format!("InitializeXamlDiagnosticsEx attempt {attempt} failed: {hr:?}"));
+            }
+            std::thread::sleep(Duration::from_millis(if attempt < 60 { 500 } else { 3000 }));
         }
-        log("InitializeXamlDiagnosticsEx failed for 30 s");
-        if let Ok(h) = OpenEventW(EVENT_MODIFY_STATE, false, shared::EVT_READY) {
-            let _ = SetEvent(h);
-            let _ = CloseHandle(h);
-        }
+        log("the engine no longer wants the taskbar; giving up");
     });
 }
 
@@ -329,12 +332,15 @@ fn control_loop() {
             return log("control: cannot open the changed event");
         };
         let mut owner: Option<(u32, HANDLE)> = None;
+        // Explorer may have restarted since the engine last wrote: pick up the current settings straight away.
+        let mut first = true;
         loop {
             let mut handles = vec![changed];
             if let Some((_, h)) = owner {
                 handles.push(h);
             }
-            let r = WaitForMultipleObjects(&handles, false, INFINITE);
+            let r = if first { WAIT_OBJECT_0 } else { WaitForMultipleObjects(&handles, false, INFINITE) };
+            first = false;
             let idx = r.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
             if idx == 0 {
                 if let Some(s) = shared::read() {

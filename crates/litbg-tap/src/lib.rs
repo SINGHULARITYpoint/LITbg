@@ -11,8 +11,6 @@
 #![cfg(windows)]
 #![allow(clippy::missing_safety_doc)]
 
-pub mod inject;
-pub mod shared;
 mod site;
 mod xaml;
 mod xamlom;
@@ -39,7 +37,8 @@ pub(crate) fn log(msg: &str) {
     use std::io::Write;
     let path = std::env::temp_dir().join("litbg-tap.log");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(f, "[{}] {msg}", std::process::id());
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let _ = writeln!(f, "[{}] [{}:{:02}:{:02} UTC] {msg}", std::process::id(), t / 3600 % 24, t / 60 % 60, t % 60);
     }
 }
 

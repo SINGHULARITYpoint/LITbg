@@ -19,12 +19,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release --workspace
+      - name: Build the taskbar DLL (it runs inside Explorer, so it must unwind on a panic, not abort)
+        run: cargo build --profile tap -p litbg-tap
       - name: Package
         shell: pwsh
         run: |
           $name = "LITbg-${{ github.ref_name }}-windows-x64"
           New-Item -ItemType Directory $name | Out-Null
-          Copy-Item target/release/litbg.exe, target/release/litbg-engine.exe, target/release/litbg-web.exe, target/release/litbg-app.exe, LICENSE, README.md $name
+          Copy-Item target/release/litbg.exe, target/release/litbg-engine.exe, target/release/litbg-web.exe, target/release/litbg-app.exe, target/tap/litbg_tap.dll, LICENSE, README.md $name
           Compress-Archive $name "$name.zip"
           (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Set-Content "$name.zip.sha256"
       - name: Installer

@@ -257,6 +257,8 @@ fn main_loop(
     let mut build_failures = 0u32;
     let mut web_failures = 0u32;
     let mut retry_at = Instant::now();
+    let mut taskbar = crate::taskbar::Host::new();
+    taskbar.apply(&cfg.taskbar);
 
     while !QUIT.load(Ordering::SeqCst) {
         pump_messages();
@@ -280,6 +282,7 @@ fn main_loop(
                     .collect(),
                 idle,
                 web_ram_mb: web.as_ref().map(|w| w.memory_mb()).unwrap_or(0.0),
+                taskbar_note: taskbar.note(),
             };
             let (resp, rebuild) = commands::handle(inc.req, &mut ctx);
             if rebuild {
@@ -289,6 +292,11 @@ fn main_loop(
             }
             let _ = inc.reply.send(resp);
         }
+
+        if crate::state::TASKBAR_DIRTY.swap(false, Ordering::SeqCst) {
+            taskbar.apply(&cfg.taskbar);
+        }
+        taskbar.tick();
 
         if REBUILD.swap(false, Ordering::SeqCst) {
             eprintln!("rebuilding (display, Explorer or settings changed)");
@@ -434,5 +442,6 @@ fn main_loop(
     }
     drop(engine);
     drop(web);
+    drop(taskbar);
     Ok(())
 }

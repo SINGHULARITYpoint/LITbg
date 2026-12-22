@@ -1,7 +1,7 @@
 //! Developer tool for the spike: `litbg-tap-ctl <dll> <clear|solid|acrylic|off> [AARRGGBB] [seconds] [hideline]`
 #[cfg(windows)]
 fn run() {
-    use litbg_tap::shared::{self, Owner, Settings};
+    use litbg_taskbar::shared::{self, Owner, Settings};
     let a: Vec<String> = std::env::args().collect();
     if a.len() < 3 {
         eprintln!("usage: litbg-tap-ctl <dll> <clear|solid|acrylic|off> [AARRGGBB] [seconds] [hideline]");
@@ -23,7 +23,7 @@ fn run() {
         Err(e) => return eprintln!("cannot create shared state: {e}"),
     };
     owner.write(Settings { mode, tint, flags, ..Default::default() });
-    match litbg_tap::inject::inject(&dll, &owner) {
+    match litbg_taskbar::inject::inject(&dll, &owner) {
         Ok(()) => println!("injected; mode {} tint {tint:08X}; holding {secs}s then restoring", a[2]),
         Err(e) => return eprintln!("inject failed: {e}"),
     }

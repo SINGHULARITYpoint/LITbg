@@ -6,14 +6,11 @@ edition.workspace = true
 license.workspace = true
 
 [lib]
-crate-type = ["cdylib", "rlib"]
-
-[[bin]]
-name = "litbg-tap-ctl"
-path = "src/bin/ctl.rs"
+crate-type = ["cdylib"]
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.61"
+litbg-taskbar = { path = "../litbg-taskbar" }
 windows-numerics = "0.2"
 windows-collections = "0.2"
 windows = { version = "0.61", features = [

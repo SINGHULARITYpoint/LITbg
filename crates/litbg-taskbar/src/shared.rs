@@ -7,7 +7,7 @@ use windows::Win32::System::Memory::{
     CreateFileMappingW, FILE_MAP_ALL_ACCESS, FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, OpenFileMappingW,
     PAGE_READWRITE, UnmapViewOfFile,
 };
-use windows::Win32::System::Threading::{CreateEventW, SetEvent};
+use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent};
 use windows::core::{PCWSTR, Result, w};
 
 pub const MAP: PCWSTR = w!("Local\\LITbgTapSettings");
@@ -81,8 +81,19 @@ impl Owner {
     }
 }
 
+impl Owner {
+    /// Forget that the DLL is in Explorer (after Explorer restarted, it isn't any more).
+    pub fn reset_ready(&self) {
+        unsafe {
+            let _ = ResetEvent(self.ready);
+        }
+    }
+}
+
 impl Drop for Owner {
     fn drop(&mut self) {
+        // Put the taskbar back before the handles go (the DLL also does it when this process ends).
+        self.write(Settings::default());
         unsafe {
             let _ = UnmapViewOfFile(self.view);
             for h in [self.map, self.enable, self.changed, self.ready] {

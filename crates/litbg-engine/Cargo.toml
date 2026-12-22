@@ -12,6 +12,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.61"
+litbg-taskbar = { path = "../litbg-taskbar" }
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",

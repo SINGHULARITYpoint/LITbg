@@ -15,6 +15,33 @@ pub struct Assignment {
     pub path: PathBuf,
 }
 
+/// The translucent taskbar (Windows 10 and 11). `off` never touches Explorer.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct TaskbarConfig {
+    /// off, clear, solid or acrylic
+    #[serde(default = "off")]
+    pub mode: String,
+    /// `AARRGGBB` hex
+    #[serde(default = "default_tint")]
+    pub tint: String,
+    #[serde(default)]
+    pub hide_line: bool,
+}
+
+fn off() -> String {
+    "off".into()
+}
+
+fn default_tint() -> String {
+    "00000000".into()
+}
+
+impl Default for TaskbarConfig {
+    fn default() -> Self {
+        Self { mode: off(), tint: default_tint(), hide_line: false }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Config {
     #[serde(default)]
@@ -27,6 +54,8 @@ pub struct Config {
     /// Seconds paused before decoders and surfaces are released entirely.
     #[serde(default = "default_release_after")]
     pub release_after_secs: u64,
+    #[serde(default)]
+    pub taskbar: TaskbarConfig,
 }
 
 fn default_release_after() -> u64 {
@@ -40,6 +69,7 @@ impl Default for Config {
             pause_on_maximized: true,
             pause_on_battery: false,
             release_after_secs: default_release_after(),
+            taskbar: TaskbarConfig::default(),
         }
     }
 }

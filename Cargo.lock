@@ -1846,6 +1846,7 @@ dependencies = [
  "gstreamer",
  "gstreamer-video",
  "litbg-ipc",
+ "litbg-taskbar",
  "serde",
  "serde_json",
  "wayland-client",
@@ -1867,10 +1868,18 @@ dependencies = [
 name = "litbg-tap"
 version = "0.1.1"
 dependencies = [
+ "litbg-taskbar",
  "windows 0.61.3",
  "windows-collections 0.2.0",
  "windows-core 0.61.2",
  "windows-numerics 0.2.0",
+]
+
+[[package]]
+name = "litbg-taskbar"
+version = "0.1.1"
+dependencies = [
+ "windows 0.61.3",
 ]
 
 [[package]]
