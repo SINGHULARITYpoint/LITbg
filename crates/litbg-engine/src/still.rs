@@ -93,7 +93,7 @@ pub fn load(ctx: &ID3D11DeviceContext, path: &Path, size: (u32, u32)) -> Result<
             pixels.CopyPixels(&WICRect { X: 0, Y: top as i32, Width: size.0 as i32, Height: rows as i32 }, stride, bytes)?;
             for y in (top..top + rows).filter(|y| y % step_y == step_y / 2) {
                 let row = &bytes[((y - top) * stride) as usize..][..stride as usize];
-                few.extend(row.chunks_exact(4).skip(step_x as usize / 2).step_by(step_x as usize).map(|p| [p[2], p[1], p[0]]));
+                few.extend(row.as_chunks::<4>().0.iter().skip(step_x as usize / 2).step_by(step_x as usize).map(|p| [p[2], p[1], p[0]]));
             }
             let area = D3D11_BOX { left: 0, top, front: 0, right: size.0, bottom: top + rows, back: 1 };
             ctx.UpdateSubresource(&texture, 0, Some(&area), bytes.as_ptr() as *const _, stride, 0);

@@ -137,7 +137,7 @@ pub fn shrink(gpu: &Gpu, sample: &IMFSample, d: &Decoder) -> Result<Vec<Rgb>> {
         let mut pixels = Vec::with_capacity((SIDE * SIDE) as usize);
         for y in 0..SIDE {
             let row = std::slice::from_raw_parts((m.pData as *const u8).add((y * m.RowPitch) as usize), SIDE as usize * 4);
-            pixels.extend(row.chunks_exact(4).map(|p| [p[2], p[1], p[0]]));
+            pixels.extend(row.as_chunks::<4>().0.iter().map(|p| [p[2], p[1], p[0]]));
         }
         gpu.ctx.Unmap(&copy, 0);
         Ok(pixels)
