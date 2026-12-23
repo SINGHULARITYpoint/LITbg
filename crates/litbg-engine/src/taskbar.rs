@@ -1,5 +1,6 @@
-//! The translucent taskbar (Windows). The engine owns the settings; the work happens in `litbg_tap.dll`,
-//! which this module loads into Explorer (see `litbg-tap`). Nothing is injected unless the mode is not `off`.
+//! The taskbar (Windows). The engine owns the settings; its look and the line next to the clock are
+//! the work of `litbg_tap.dll`, which this module loads into Explorer (see `litbg-tap`). Nothing is
+//! injected unless one of those is on. Hiding needs nothing in Explorer (see `autohide`).
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -10,7 +11,35 @@ use litbg_taskbar::shared::{self, Owner, Settings};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetClassNameW, GetForegroundWindow, IsZoomed};
 use windows::core::{PCWSTR, w};
 
+use crate::autohide::Watch;
+use crate::colour::{self, Ease, Rgb};
 use crate::config::TaskbarConfig;
+use crate::info::Info;
+
+/// How often the colour moves while it eases from one wallpaper to the next.
+const EASE_STEP: Duration = Duration::from_millis(30);
+const THEME_EVERY: Duration = Duration::from_secs(5);
+/// A video that starts black is looked at again this often, this many times.
+const LOOK_AGAIN: Duration = Duration::from_secs(2);
+const LOOKS: u32 = 4;
+
+/// The wallpaper's colour.
+#[derive(Default)]
+struct Match {
+    /// Which look at the wallpaper this is, as numbered by the engine.
+    look: u64,
+    path: PathBuf,
+    pixels: Vec<Rgb>,
+    looks: u32,
+    again: Option<Instant>,
+    ease: Option<Ease>,
+    written: Option<Rgb>,
+    last_step: Option<Instant>,
+    white_text: bool,
+    theme_at: Option<Instant>,
+    /// The main screen shows something the engine can't see.
+    unseen: bool,
+}
 
 pub struct Host {
     owner: Option<Owner>,
@@ -25,6 +54,12 @@ pub struct Host {
     cfg: TaskbarConfig,
     zoomed: bool,
     error: Option<String>,
+    start: Instant,
+    hiding: Option<Watch>,
+    info: Info,
+    line: String,
+    line_since: Option<Instant>,
+    colour: Match,
 }
 
 fn taskbar_hwnd() -> isize {
@@ -85,13 +120,38 @@ fn foreground_zoomed() -> bool {
     }
 }
 
-fn settings_from(cfg: &TaskbarConfig, zoomed: bool) -> Settings {
+/// Windows writes white on the taskbar in dark mode and black in light mode.
+fn white_text() -> bool {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let (mut light, mut size) = (0u32, 4u32);
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("SystemUsesLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut light as *mut u32 as *mut _),
+            Some(&mut size),
+        )
+    };
+    read.is_err() || light == 0
+}
+
+/// The colour with the tint's strength. A tint that is fully clear would hide the colour, so then
+/// each look has a strength of its own.
+fn matched(tint: u32, colour: Rgb, clear: u32) -> u32 {
+    let alpha = if tint >> 24 == 0 { clear } else { tint >> 24 };
+    alpha << 24 | (colour[0] as u32) << 16 | (colour[1] as u32) << 8 | colour[2] as u32
+}
+
+fn settings_from(cfg: &TaskbarConfig, zoomed: bool, colour: Option<Rgb>) -> Settings {
     let tint = u32::from_str_radix(&cfg.tint, 16).unwrap_or(0);
     let which = if zoomed && cfg.maximized != "same" { cfg.maximized.as_str() } else { cfg.mode.as_str() };
     let (mode, tint) = match which {
         "clear" => (shared::MODE_SOLID, 0),
-        "solid" => (shared::MODE_SOLID, tint),
-        "acrylic" => (shared::MODE_ACRYLIC, tint),
+        "solid" => (shared::MODE_SOLID, colour.map_or(tint, |c| matched(tint, c, 0xE6))),
+        "acrylic" => (shared::MODE_ACRYLIC, colour.map_or(tint, |c| matched(tint, c, 0x99))),
         _ => (shared::MODE_OFF, 0),
     };
     Settings { mode, tint, flags: if cfg.hide_line { shared::FLAG_HIDE_LINE } else { 0 }, ..Default::default() }
@@ -110,23 +170,80 @@ impl Host {
             cfg: TaskbarConfig::default(),
             zoomed: false,
             error: None,
+            start: Instant::now(),
+            hiding: None,
+            info: Info::default(),
+            line: String::new(),
+            line_since: None,
+            colour: Match::default(),
         }
     }
 
     /// For `litbg status`.
     pub fn note(&self) -> String {
-        if self.mode == "off" {
+        if !self.wants_dll() {
             return "off".into();
         }
-        let _ = self.zoomed;
+        let mode = if self.mode == "off" { "clock only" } else { &self.mode };
         if std::env::var_os("LITBG_NO_TAP").is_some() {
-            return format!("{}, disabled by LITBG_NO_TAP", self.mode);
+            return format!("{}, disabled by LITBG_NO_TAP", mode);
         }
         match (&self.error, self.injected_hwnd != 0, self.pending.is_some()) {
-            (Some(e), _, _) => format!("{}, problem: {e}", self.mode),
-            (None, true, _) => format!("{}, active", self.mode),
-            (None, false, true) => format!("{}, starting in Explorer", self.mode),
-            _ => format!("{}, waiting for Explorer", self.mode),
+            (Some(e), _, _) => format!("{}, problem: {e}", mode),
+            (None, true, _) => format!("{}, active", mode),
+            (None, false, true) => format!("{}, starting in Explorer", mode),
+            _ => format!("{}, waiting for Explorer", mode),
+        }
+    }
+
+    /// Things the user should know, for `litbg status` and the app.
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let extras = &self.cfg.extras;
+        if !self.line.is_empty() && self.injected_hwnd != 0 {
+            let waited = self.line_since.map(|t| t.elapsed()).unwrap_or_default();
+            match self.owner.as_ref().map(Owner::report) {
+                Some(shared::REPORT_NO_CLOCK) if waited > Duration::from_secs(10) => {
+                    out.push("the taskbar clock is not the one LITbg knows, so it was left alone".into());
+                }
+                Some(shared::REPORT_NOTHING) if waited > Duration::from_secs(10) => {
+                    out.push("the text next to the clock comes with your next sign-in: Explorer still uses the part of LITbg from before the update".into());
+                }
+                _ => {}
+            }
+        }
+        out.extend(self.info.problem());
+        if extras.match_wallpaper && !self.can_tint() {
+            out.push("the wallpaper's colour needs the acrylic or solid taskbar".into());
+        } else if self.wants_colour() && self.colour.unseen {
+            out.push("the taskbar can't take its colour from a web page or animated picture".into());
+        }
+        out
+    }
+
+    /// The words next to the clock, and the place the weather is for.
+    pub fn info(&self) -> (String, String) {
+        (self.line.clone(), self.info.place())
+    }
+
+    fn wants_dll(&self) -> bool {
+        self.mode != "off" || self.cfg.extras.has_line()
+    }
+
+    fn can_tint(&self) -> bool {
+        self.mode != "off" && [&self.mode, &self.cfg.maximized].iter().any(|m| matches!(m.as_str(), "acrylic" | "solid"))
+    }
+
+    /// Whether the engine should look at the main screen's wallpaper.
+    pub fn wants_colour(&self) -> bool {
+        self.cfg.extras.match_wallpaper && self.can_tint()
+    }
+
+    fn write_look(&mut self) {
+        let colour = if self.wants_colour() { self.colour.ease.map(|e| e.at(self.start.elapsed())) } else { None };
+        self.colour.written = colour;
+        if let Some(o) = &self.owner {
+            o.write(settings_from(&self.cfg, self.zoomed, colour));
         }
     }
 
@@ -135,15 +252,25 @@ impl Host {
         self.mode = cfg.mode.clone();
         self.cfg = cfg.clone();
         self.zoomed = foreground_zoomed();
-        let settings = settings_from(cfg, self.zoomed);
-        if settings.mode == shared::MODE_OFF {
+        if !self.wants_colour() {
+            self.colour = Match::default();
+        }
+
+        let hide = cfg.extras.hide_when_maximized;
+        match &self.hiding {
+            Some(w) => w.set(hide),
+            None => self.hiding = Watch::start(hide),
+        }
+
+        let allowed = std::env::var_os("LITBG_NO_TAP").is_none();
+        self.info.apply(allowed, &cfg.extras);
+        if !self.wants_dll() {
             self.error = None;
-            if let Some(o) = &self.owner {
-                o.write(settings); // puts the taskbar back; the DLL stays asleep in Explorer
-            }
+            self.write_line(String::new());
+            self.write_look(); // puts the taskbar back; the DLL stays asleep in Explorer
             return;
         }
-        if std::env::var_os("LITBG_NO_TAP").is_some() {
+        if !allowed {
             return;
         }
         if self.owner.is_none() {
@@ -155,15 +282,91 @@ impl Host {
                 }
             }
         }
-        if let Some(o) = &self.owner {
-            o.write(settings);
-        }
+        self.write_look();
+        self.write_line(self.info.line());
         self.last_try = None;
         self.ensure_injected();
     }
 
+    fn write_line(&mut self, line: String) {
+        if line == self.line {
+            return;
+        }
+        if self.line.is_empty() {
+            self.line_since = Some(Instant::now());
+        }
+        if let Some(o) = &self.owner {
+            o.write_line(&line);
+        }
+        self.line = line;
+    }
+
+    /// Takes the colour of the main screen's wallpaper. `look` numbers the engine's looks at it;
+    /// `video`: another look may show something else. Returns whether to take one.
+    pub fn see(&mut self, look: u64, path: &Path, pixels: &[Rgb], video: bool) -> bool {
+        let m = &mut self.colour;
+        m.unseen = false;
+        if look != m.look {
+            m.look = look;
+            if m.path != path {
+                m.path = path.to_path_buf();
+                m.looks = 0;
+            }
+            m.looks += 1;
+            m.again = None;
+            if video && colour::is_black(pixels) && m.looks < LOOKS {
+                m.again = Some(Instant::now() + LOOK_AGAIN);
+            } else {
+                m.pixels = pixels.to_vec();
+                m.looks = 0; // the same video starts black again after a long pause
+                m.theme_at = None;
+            }
+        }
+        if m.again.is_some_and(|t| Instant::now() >= t) {
+            m.again = None;
+            return true;
+        }
+        false
+    }
+
+    /// The main screen shows a page or nothing: back to the plain tint.
+    pub fn see_nothing(&mut self, page: bool) {
+        if self.colour.ease.is_some() || !self.colour.pixels.is_empty() {
+            self.colour = Match::default();
+            self.write_look();
+        }
+        self.colour.unseen = page;
+    }
+
+    /// Whether the colour is on the move, so the main loop should come around often.
+    pub fn moving(&self) -> bool {
+        self.colour.ease.is_some_and(|e| e.moving(self.start.elapsed()))
+    }
+
+    fn tick_colour(&mut self) {
+        let now = self.start.elapsed();
+        let m = &mut self.colour;
+        if !m.pixels.is_empty() && m.theme_at.is_none_or(|t| t.elapsed() >= THEME_EVERY) {
+            let fresh = m.theme_at.replace(Instant::now()).is_none();
+            let white = white_text();
+            if fresh || white != m.white_text {
+                m.white_text = white;
+                if let Some(c) = colour::main_colour(&m.pixels, white)
+                    && m.ease.map(|e| e.target()) != Some(c)
+                {
+                    m.ease = Some(m.ease.map_or(Ease::still(c), |e| e.towards(c, now)));
+                }
+            }
+        }
+        let due = m.last_step.is_none_or(|t| t.elapsed() >= EASE_STEP);
+        if due && m.ease.map(|e| e.at(now)) != m.written {
+            m.last_step = Some(Instant::now());
+            self.write_look();
+        }
+    }
+
     fn ensure_injected(&mut self) {
-        if self.pending.is_some() || self.mode == "off" || std::env::var_os("LITBG_NO_TAP").is_some() {
+        if self.pending.is_some() || !self.wants_dll() || std::env::var_os("LITBG_NO_TAP").is_some() {
             return;
         }
         let Some(owner) = &self.owner else { return };
@@ -207,6 +410,9 @@ impl Host {
 
     /// Call often; it only does work about once a second.
     pub fn tick(&mut self) {
+        if self.wants_colour() {
+            self.tick_colour();
+        }
         if self.last_tick.elapsed() < Duration::from_millis(500) {
             return;
         }
@@ -216,10 +422,11 @@ impl Host {
             if z != self.zoomed {
                 self.zoomed = z;
                 eprintln!("translucent taskbar: maximized window {}", if z { "in front" } else { "gone" });
-                if let Some(o) = &self.owner {
-                    o.write(settings_from(&self.cfg, z));
-                }
+                self.write_look();
             }
+        }
+        if self.cfg.extras.has_line() && self.owner.is_some() {
+            self.write_line(self.info.line());
         }
         if let Some((rx, hwnd)) = &self.pending {
             match rx.try_recv() {
@@ -239,5 +446,26 @@ impl Host {
             }
         }
         self.ensure_injected();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wallpapers_colour_keeps_the_tints_strength() {
+        assert_eq!(matched(0x80000000, [0x10, 0x20, 0x30], 0x99), 0x80102030);
+        assert_eq!(matched(0x00FFFFFF, [0x10, 0x20, 0x30], 0x99), 0x99102030, "a clear tint would show nothing");
+    }
+
+    #[test]
+    fn only_tinted_looks_take_the_colour() {
+        let cfg = |mode: &str| TaskbarConfig { mode: mode.into(), tint: "80112233".into(), ..Default::default() };
+        let look = |mode: &str, c| settings_from(&cfg(mode), false, c);
+        assert_eq!(look("acrylic", Some([1, 2, 3])).tint, 0x80010203);
+        assert_eq!(look("acrylic", None).tint, 0x80112233);
+        assert_eq!(look("clear", Some([1, 2, 3])).tint, 0);
+        assert_eq!(look("off", Some([1, 2, 3])).mode, shared::MODE_OFF);
     }
 }

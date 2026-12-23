@@ -49,14 +49,13 @@ function renderStatus() {
   $("maximized").checked = s.pause_on_maximized;
   $("battery").checked = s.pause_on_battery;
   const tbOk = s.taskbar !== "Windows only";
-  $("taskbar-row").hidden = !tbOk;
-  $("taskbar-line-row").hidden = !tbOk;
-  $("taskbar-max-row").hidden = !tbOk;
+  $("taskbar-section").hidden = !tbOk;
   if (tbOk) {
     if (document.activeElement !== $("taskbar-mode")) $("taskbar-mode").value = s.taskbar_mode || "off";
     if (document.activeElement !== $("taskbar-max")) $("taskbar-max").value = s.taskbar_maximized || "same";
     $("taskbar-line").checked = !!s.taskbar_hide_line;
     $("taskbar-note").textContent = s.taskbar && s.taskbar !== "off" ? "Now: " + s.taskbar : "Makes the Windows taskbar see-through, without a separate program.";
+    renderTaskbar(s);
   }
   if (document.activeElement !== $("release")) $("release").value = s.release_after_secs;
 
@@ -89,6 +88,51 @@ function renderStatus() {
     }
     b.onclick = () => { selected = m.device; renderStatus(); renderLibrary(); };
     box.append(b);
+  }
+}
+
+const CLOCK_ITEMS = { cpu: "CPU", memory: "Memory", gpu: "GPU", battery: "Battery", network: "Network", song: "Song" };
+
+for (const [id, name] of Object.entries(CLOCK_ITEMS)) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip";
+  b.textContent = name;
+  b.dataset.item = id;
+  b.onclick = () => {
+    const now = status?.taskbar_extras?.clock || [];
+    saveTaskbar({ clock: now.includes(id) ? now.filter((c) => c !== id) : [...now, id] });
+  };
+  $("taskbar-clock").append(b);
+}
+
+function renderTaskbar(s) {
+  const e = s.taskbar_extras;
+  if (!e) return; // an engine from before v0.4 is still running
+  $("taskbar-match").checked = e.match_wallpaper;
+  $("taskbar-hide").checked = e.hide_when_maximized;
+  for (const b of $("taskbar-clock").children) b.setAttribute("aria-pressed", e.clock.includes(b.dataset.item));
+  $("clock-now").textContent = s.taskbar_info ? "Now: " + s.taskbar_info.replace("\n", "  |  ") : "PC stats and the current song, updated every two seconds.";
+  if (!$("weather-form").contains(document.activeElement)) {
+    $("weather-city").value = e.city;
+    $("weather-unit").value = e.fahrenheit ? "f" : "c";
+  }
+  $("weather-note").textContent = !e.city ? "Type a city, such as Paris or Paris, Texas. Nothing is sent until you do."
+    : s.weather_place ? `For ${s.weather_place}. Weather data by Open-Meteo.com.` : "Asking Open-Meteo.com.";
+  const problems = (s.notes || []).filter((n) => /taskbar|clock|weather/i.test(n));
+  $("taskbar-problems").hidden = !problems.length;
+  $("taskbar-problems").textContent = problems.join("\n");
+}
+
+// Sends all of the smarter taskbar's settings with one of them changed.
+async function saveTaskbar(change) {
+  if (!status?.taskbar_extras) return;
+  const extras = { ...status.taskbar_extras, ...change };
+  status.taskbar_extras = extras; // a second click right after this one must not undo it
+  try {
+    await run("set_taskbar_extras", { extras }, "Saved");
+  } finally {
+    refreshStatus();
   }
 }
 
@@ -240,6 +284,13 @@ $("maximized").onchange = (e) => run("set_settings", { pauseOnMaximized: e.targe
 $("taskbar-mode").onchange = (e) => run("set_taskbar", { mode: e.target.value }, "Saved");
 $("taskbar-max").onchange = (e) => run("set_taskbar", { maximized: e.target.value }, "Saved");
 $("taskbar-line").onchange = (e) => run("set_taskbar", { hideLine: e.target.checked }, "Saved");
+$("taskbar-match").onchange = (e) => saveTaskbar({ match_wallpaper: e.target.checked });
+$("taskbar-hide").onchange = (e) => saveTaskbar({ hide_when_maximized: e.target.checked });
+$("weather-form").onsubmit = (ev) => {
+  ev.preventDefault();
+  document.activeElement.blur(); // so that the saved city is shown again
+  saveTaskbar({ city: $("weather-city").value.trim(), fahrenheit: $("weather-unit").value === "f" });
+};
 $("battery").onchange = (e) => run("set_settings", { pauseOnBattery: e.target.checked }, "Saved");
 $("release").onchange = (e) => run("set_settings", { releaseAfterSecs: Number(e.target.value) }, "Saved");
 $("autostart").onchange = (e) =>

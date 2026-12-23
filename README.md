@@ -167,6 +167,22 @@ litbg taskbar off
 
 It is also in the app's settings. On Windows 11 the taskbar is drawn inside Explorer, so the engine loads a small DLL there (the same technique as TranslucentTB). It does nothing until you turn it on, restores the taskbar when the engine exits, and costs no extra process. Details and limits: [docs/TASKBAR.md](docs/TASKBAR.md).
 
+### A smarter taskbar
+
+All of this is off until you turn it on, in the app's settings or here:
+
+```
+litbg taskbar --hide-when-maximized on             # out of the way while a window is maximized, there otherwise
+litbg taskbar acrylic --match-wallpaper on         # takes its colour from the wallpaper on the main screen
+litbg taskbar --clock cpu,memory,gpu,song          # next to the clock; also: battery, network. Or: off
+litbg taskbar --city Paris --unit c                # the weather, next to the clock. Or: --city off
+```
+
+- **Hiding** switches Windows' own auto-hide setting, which covers all screens together. Your own setting comes back when LITbg exits, when you sign out and when it is uninstalled, and at the next start after a crash.
+- **The colour** comes from one frame per wallpaper and is kept dark or light enough to read the taskbar. Web pages, GIFs and WebP pictures don't have one.
+- **Next to the clock** needs Windows 11. The clock itself is not changed. If a Windows update changes it, LITbg leaves it alone and says so in `litbg status`.
+- **Weather data by [Open-Meteo.com](https://open-meteo.com/)** ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). LITbg sends the city's name once each time it starts, then the place's coordinates every 30 minutes. Without a city it sends nothing.
+
 ## How fast
 
 <p align="center">

@@ -212,6 +212,7 @@ fn run(
                     idle,
                     web_ram_mb: 0.0,
                     taskbar_note: "Windows only".into(),
+                    taskbar_info: Default::default(),
                     director: &mut director,
                     senses: &senses,
                     hidden: &hidden,

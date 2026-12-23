@@ -12,6 +12,7 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Variant::VT_UI2;
 use windows::core::{HSTRING, Interface, Result, w};
 
+use crate::colour::Rgb;
 use crate::shared::cover;
 
 const STRIP: u32 = 128;
@@ -41,8 +42,9 @@ fn turn(frame: &IWICBitmapFrameDecode) -> WICBitmapTransformOptions {
     }
 }
 
-/// Loads `path` as a texture of exactly `size`. Works on any thread that has COM.
-pub fn load(ctx: &ID3D11DeviceContext, path: &Path, size: (u32, u32)) -> Result<ID3D11Texture2D> {
+/// Loads `path` as a texture of exactly `size`, with about a thousand of its pixels for the taskbar's
+/// colour. Works on any thread that has COM.
+pub fn load(ctx: &ID3D11DeviceContext, path: &Path, size: (u32, u32)) -> Result<(ID3D11Texture2D, Vec<Rgb>)> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let decoder = wic.CreateDecoderFromFilename(&HSTRING::from(path.as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
@@ -83,13 +85,19 @@ pub fn load(ctx: &ID3D11DeviceContext, path: &Path, size: (u32, u32)) -> Result<
 
         let stride = size.0 * 4;
         let mut strip = vec![0u8; (stride * STRIP) as usize];
+        let mut few: Vec<Rgb> = Vec::new();
+        let (step_x, step_y) = ((size.0 / 32).max(1), (size.1 / 32).max(1));
         for top in (0..size.1).step_by(STRIP as usize) {
             let rows = STRIP.min(size.1 - top);
             let bytes = &mut strip[..(stride * rows) as usize];
             pixels.CopyPixels(&WICRect { X: 0, Y: top as i32, Width: size.0 as i32, Height: rows as i32 }, stride, bytes)?;
+            for y in (top..top + rows).filter(|y| y % step_y == step_y / 2) {
+                let row = &bytes[((y - top) * stride) as usize..][..stride as usize];
+                few.extend(row.as_chunks::<4>().0.iter().skip(step_x as usize / 2).step_by(step_x as usize).map(|p| [p[2], p[1], p[0]]));
+            }
             let area = D3D11_BOX { left: 0, top, front: 0, right: size.0, bottom: top + rows, back: 1 };
             ctx.UpdateSubresource(&texture, 0, Some(&area), bytes.as_ptr() as *const _, stride, 0);
         }
-        Ok(texture)
+        Ok((texture, few))
     }
 }

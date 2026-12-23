@@ -43,6 +43,7 @@ struct Args {
     import_lively: bool,
     autostart: Option<bool>,
     list: bool,
+    restore_taskbar: bool,
     no_pause: bool,
     no_trim: bool,
     no_tray: bool,
@@ -59,6 +60,7 @@ fn parse_args() -> Args {
             "--import-lively" => a.import_lively = true,
             "--autostart" => a.autostart = it.next().map(|v| v == "on"),
             "--list" => a.list = true,
+            "--restore-taskbar" => a.restore_taskbar = true,
             "--no-pause" => a.no_pause = true,
             "--no-trim" => a.no_trim = true,
             "--no-tray" => a.no_tray = true,
@@ -158,6 +160,10 @@ fn run() -> Result<()> {
         let extra = args.config.as_ref().map(|p| format!("--config \"{}\"", p.display())).unwrap_or_default();
         control::set_autostart(on, &extra)?;
         println!("start with Windows: {}", if on { "on" } else { "off" });
+        return Ok(());
+    }
+    if args.restore_taskbar {
+        autohide::restore_now();
         return Ok(());
     }
     if args.import_lively {
@@ -310,7 +316,8 @@ fn main_loop(
                 director: &mut director,
                 senses: &senses,
                 hidden: &hidden,
-                notes: hotkey_notes.iter().chain(&problem).cloned().collect(),
+                taskbar_info: taskbar.info(),
+                notes: hotkey_notes.iter().chain(&problem).cloned().chain(taskbar.problems()).collect(),
             };
             let change = match incoming {
                 Some(inc) => {
@@ -434,6 +441,26 @@ fn main_loop(
         engine.keep(&engine_keep);
         web.keep(&web_keep);
 
+        // The taskbar takes its colour from the main screen, once per wallpaper.
+        engine.tasting = taskbar.wants_colour();
+        if engine.tasting {
+            let main = screens.iter().find(|m| m.primary).map(|m| m.device.as_str()).unwrap_or_default();
+            match plan.iter().find(|(d, _)| d == main) {
+                Some((d, p)) if web_plan.iter().any(|(wd, _)| wd == d) => {
+                    if web.showing(d, p) {
+                        taskbar.see_nothing(true);
+                    }
+                }
+                Some((d, p)) => {
+                    let again = engine.taste(d, p).is_some_and(|t| taskbar.see(t.look, p, t.pixels, t.video));
+                    if again {
+                        engine.taste_again(d);
+                    }
+                }
+                None => taskbar.see_nothing(false),
+            }
+        }
+
         if engine.loops() != loops_seen {
             loops_seen = engine.loops();
             if !args.no_trim {
@@ -471,7 +498,7 @@ fn main_loop(
         unsafe {
             if engine.has_videos() && !idle {
                 DCompositionWaitForCompositorClock(None, 50);
-            } else if web.starting() {
+            } else if web.starting() || taskbar.moving() {
                 MsgWaitForMultipleObjects(None, false, 30, QS_ALLINPUT);
             } else {
                 MsgWaitForMultipleObjects(None, false, 250, QS_ALLINPUT);

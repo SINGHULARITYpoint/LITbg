@@ -7,6 +7,9 @@ All notable changes to LITbg. Versions follow [Semantic Versioning](https://semv
 ## [0.3.0] - 2026-12-23
 
 ### Added
+- The taskbar can hide only while a window is maximized (Windows): `litbg taskbar --hide-when-maximized on`. It uses Windows' own auto-hide setting for all screens, and puts yours back on exit, on uninstall and after a crash.
+- The taskbar can take its colour from the wallpaper on the main screen, kept dark or light enough for its text: `litbg taskbar acrylic --match-wallpaper on`. Not with web pages and animated pictures.
+- PC stats, the current song and the weather next to the taskbar clock (Windows 11): `litbg taskbar --clock cpu,memory --city Paris`. Weather comes from Open-Meteo.com, and nothing is sent until you type a city. After updating from an older LITbg, the text appears once you sign out and in again.
 - Playlists: wallpapers that change on a timer (10 seconds to 24 hours), in order or shuffled, on one screen or all. `litbg playlist`, or the Playlists page in the app.
 - Next and previous wallpaper: in the tray, in the app, `litbg next` and `litbg prev`, and as hotkeys. Without a playlist they walk through the library.
 - Setups: save what every screen shows under a name and switch to it later (`litbg setup`).

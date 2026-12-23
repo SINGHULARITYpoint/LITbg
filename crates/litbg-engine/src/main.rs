@@ -5,12 +5,17 @@
 //!   litbg-engine --video <file>        play one video on every monitor (not saved)
 //!   litbg-engine --import-lively       copy Lively's current wallpapers into config.json
 //!   litbg-engine --autostart on|off    start with Windows
+//!   litbg-engine --restore-taskbar     put back Windows' auto-hide setting after a crash
 //!   litbg-engine --list                show monitors and the current plan
 //! Options: --config <path> --no-pause --no-trim --no-tray --duration <secs>
 //! While running, it is controlled with the `litbg` CLI or the LITbg app (named pipe).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg_attr(not(windows), allow(dead_code))]
+mod autohide;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod colour;
 mod commands;
 mod config;
 mod director;
@@ -19,6 +24,8 @@ mod retry;
 mod sense;
 mod shared;
 mod state;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod weather;
 
 pub use state::{QUIT, REBUILD};
 
@@ -32,6 +39,8 @@ mod desktop;
 mod engine;
 #[cfg(windows)]
 mod gpu;
+#[cfg(windows)]
+mod info;
 #[cfg(windows)]
 mod ipc_server;
 #[cfg(windows)]

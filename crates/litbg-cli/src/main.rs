@@ -1,6 +1,7 @@
 //! `litbg`: control the running LITbg engine. Command names follow Lively's CLI where they overlap.
 
 mod auto;
+mod taskbar;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -29,6 +30,10 @@ litbg - control the LITbg wallpaper engine
   litbg settings [--pause-on-maximized true|false] [--pause-on-battery true|false] [--release-after SECS]
   litbg taskbar off|clear|solid|acrylic [--tint AARRGGBB] [--line show|hide] [--maximized same|off|clear|solid|acrylic]
                                             Windows: make the taskbar see-through (needs litbg_tap.dll next to the engine)
+  litbg taskbar [--hide-when-maximized on|off] [--match-wallpaper on|off]
+                [--clock cpu,memory,gpu,battery,network,song|off] [--city NAME|off] [--unit c|f]
+                                            Windows: hide it while a window is maximized, tint it like the wallpaper,
+                                            and show PC stats, the song and the weather next to the clock
   litbg import-lively                       copy Lively's current wallpapers into LITbg
   litbg reload                              re-read config.json
   litbg start                               start the engine if it isn't running
@@ -93,7 +98,13 @@ fn print_status(r: &Response) {
     println!("  pause on maximized: {}  pause on battery: {}  release after: {}s",
         s.pause_on_maximized, s.pause_on_battery, s.release_after_secs);
     if !s.taskbar.is_empty() && s.taskbar != "off" {
-        println!("  translucent taskbar: {}", s.taskbar);
+        println!("  taskbar: {}", s.taskbar);
+    }
+    if !s.taskbar_info.is_empty() {
+        println!("  next to the clock: {}", s.taskbar_info.replace('\n', "  |  "));
+    }
+    if !s.weather_place.is_empty() {
+        println!("  weather for {} (by Open-Meteo.com)", s.weather_place);
     }
     s.notes.iter().for_each(|n| println!("  note: {n}"));
     println!("  config: {}", s.config_path.display());
@@ -133,18 +144,16 @@ fn run(args: Vec<String>) -> Result<(), String> {
             release_after_secs: flag(rest, "--release-after").map(|v| v.parse().map_err(|_| "bad --release-after")).transpose()?,
         },
         "taskbar" => {
-            let mode = rest.first().filter(|a| !a.starts_with("--")).cloned();
-            let hide_line = match flag(rest, "--line").as_deref() {
-                None => None,
-                Some("hide") => Some(true),
-                Some("show") => Some(false),
-                Some(o) => return Err(format!("--line takes show or hide, not {o}")),
-            };
-            let maximized = flag(rest, "--maximized");
-            if mode.is_none() && hide_line.is_none() && maximized.is_none() && flag(rest, "--tint").is_none() {
-                return Err("usage: litbg taskbar off|clear|solid|acrylic [--tint AARRGGBB] [--line show|hide] [--maximized ...]".into());
+            let extras = ask(&Request::Status)?.status.map(|s| s.taskbar_extras).unwrap_or_default();
+            let mut todo = taskbar::command(rest, extras)?;
+            let last = todo.pop().ok_or(taskbar::USAGE)?;
+            for req in todo {
+                let r = ask(&req)?;
+                if !r.ok {
+                    return Err(r.error.unwrap_or_else(|| "failed".into()));
+                }
             }
-            Request::SetTaskbar { mode, tint: flag(rest, "--tint"), hide_line, maximized }
+            last
         }
         "import-lively" => Request::ImportLively,
         "reload" => Request::Reload,

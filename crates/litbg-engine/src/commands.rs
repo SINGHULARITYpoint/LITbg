@@ -22,6 +22,8 @@ pub struct Ctx<'a> {
     pub web_ram_mb: f64,
     /// What the translucent taskbar is doing ("off", "acrylic, active", ...).
     pub taskbar_note: String,
+    /// The words next to the taskbar clock, and the place the weather is for.
+    pub taskbar_info: (String, String),
     pub director: &'a mut Director,
     pub senses: &'a Senses,
     /// Screens nobody can see right now.
@@ -194,6 +196,9 @@ pub fn status(ctx: &Ctx) -> Status {
         taskbar_tint: ctx.cfg.taskbar.tint.clone(),
         taskbar_hide_line: ctx.cfg.taskbar.hide_line,
         taskbar_maximized: ctx.cfg.taskbar.maximized.clone(),
+        taskbar_extras: ctx.cfg.taskbar.extras.clone(),
+        taskbar_info: ctx.taskbar_info.0.clone(),
+        weather_place: ctx.taskbar_info.1.clone(),
         config_path: ctx.cfg_path.to_path_buf(),
         library_path: library_dir(ctx.cfg_path),
         pause_on_maximized: ctx.cfg.pause_on_maximized,
@@ -304,6 +309,22 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, Change) {
                     ctx.cfg.taskbar.hide_line = h;
                 }
                 crate::state::TASKBAR_DIRTY.store(true, std::sync::atomic::Ordering::SeqCst);
+                match save(ctx) {
+                    Ok(()) => (Response::ok(), Change::Nothing),
+                    Err(e) => (Response::err(e), Change::Nothing),
+                }
+            }
+        }
+        Request::SetTaskbarExtras { mut extras } => {
+            if let Err(e) = extras.check() {
+                return (Response::err(e), Change::Nothing);
+            }
+            #[cfg(not(windows))]
+            return (Response::err("the smarter taskbar is Windows only"), Change::Nothing);
+            #[cfg(windows)]
+            {
+                ctx.cfg.taskbar.extras = extras;
+                crate::state::TASKBAR_DIRTY.store(true, Ordering::SeqCst);
                 match save(ctx) {
                     Ok(()) => (Response::ok(), Change::Nothing),
                     Err(e) => (Response::err(e), Change::Nothing),
@@ -458,6 +479,7 @@ mod tests {
                 idle: false,
                 web_ram_mb: 0.0,
                 taskbar_note: String::new(),
+                taskbar_info: Default::default(),
                 director: &mut self.director,
                 senses: &self.senses,
                 hidden: &self.hidden,
