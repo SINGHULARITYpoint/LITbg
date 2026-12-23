@@ -3,6 +3,13 @@
 
 use crate::shared::MonitorInfo;
 
+/// Something that went wrong, and the video it happened with if it was one video's fault.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct Failure {
+    pub path: Option<std::path::PathBuf>,
+    pub message: String,
+}
+
 pub trait Backend {
     fn name(&self) -> &'static str;
     /// Why playback is missing or reduced on this backend, if it is.
@@ -11,10 +18,11 @@ pub trait Backend {
     }
     /// Screens as they are right now.
     fn monitors(&self) -> Vec<MonitorInfo>;
-    /// Starts, changes or stops playback so the screens show `plan` (device name, video).
-    fn apply(&mut self, plan: &[(String, std::path::PathBuf)]) -> Result<(), String>;
+    /// Starts, changes or stops playback so the screens show `plan` (device name, video). A screen
+    /// keeps its old video until the new one has a picture.
+    fn apply(&mut self, plan: &[(String, std::path::PathBuf)]) -> Vec<Failure>;
     /// Called every 100 ms. `paused` is true when the user paused playback.
-    fn tick(&mut self, paused: bool) -> Result<(), String>;
+    fn tick(&mut self, paused: bool) -> Vec<Failure>;
     /// Device names of screens that are showing frames.
     fn visible_devices(&self) -> Vec<String>;
 }
@@ -49,11 +57,11 @@ impl Backend for NoBackend {
     fn monitors(&self) -> Vec<MonitorInfo> {
         Vec::new()
     }
-    fn apply(&mut self, _plan: &[(String, std::path::PathBuf)]) -> Result<(), String> {
-        Ok(())
+    fn apply(&mut self, _plan: &[(String, std::path::PathBuf)]) -> Vec<Failure> {
+        Vec::new()
     }
-    fn tick(&mut self, _paused: bool) -> Result<(), String> {
-        Ok(())
+    fn tick(&mut self, _paused: bool) -> Vec<Failure> {
+        Vec::new()
     }
     fn visible_devices(&self) -> Vec<String> {
         Vec::new()

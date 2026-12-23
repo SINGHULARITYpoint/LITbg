@@ -81,6 +81,12 @@ function renderStatus() {
     what.textContent = m.path ? fileName(m.path) : "No wallpaper";
     what.title = m.path || "";
     b.append(name, res, what);
+    if (m.why) {
+      const why = document.createElement("div");
+      why.className = "why";
+      why.textContent = m.why;
+      b.append(why);
+    }
     b.onclick = () => { selected = m.device; renderStatus(); renderLibrary(); };
     box.append(b);
   }
@@ -98,7 +104,7 @@ function renderLibrary() {
   const grid = $("library");
   grid.replaceChildren();
   $("empty").classList.toggle("hidden", libraryItems.length > 0);
-  $("web-note").classList.toggle("hidden", !libraryItems.some((i) => i.kind !== "video"));
+  $("web-note").classList.toggle("hidden", !libraryItems.some((i) => i.kind === "web page" || /\.(gif|webp|apng|avif)$/i.test(i.path)));
   const active = activePaths();
   for (const item of libraryItems) {
     const card = document.createElement("div");
@@ -160,11 +166,13 @@ async function refreshStatus() {
   }
   renderStatus();
   renderLibrary();
+  renderAuto();
 }
 
 async function refreshLibrary() {
   libraryItems = await invoke("library");
   renderLibrary();
+  renderAuto();
 }
 
 $("pause").onclick = async () => {
@@ -172,6 +180,14 @@ $("pause").onclick = async () => {
   await run("set_paused", { paused: !status.user_paused });
   refreshStatus();
 };
+
+for (const [id, forward] of [["next", true], ["prev", false]]) {
+  $(id).onclick = async () => {
+    const said = await run("step_wallpaper", { monitor: selected, forward });
+    if (said.length) toast(said.join("\n"));
+    setTimeout(refreshStatus, 400);
+  };
+}
 
 $("add").onclick = async () => {
   const picked = await dialog.open({
@@ -234,7 +250,7 @@ $("quit").onclick = async () => {
   setTimeout(refreshStatus, 800);
 };
 
-(async () => {
+addEventListener("DOMContentLoaded", async () => {
   try {
     await invoke("ensure_engine");
   } catch (e) {
@@ -244,4 +260,4 @@ $("quit").onclick = async () => {
   await refreshStatus();
   await refreshLibrary();
   setInterval(refreshStatus, 3000);
-})();
+});

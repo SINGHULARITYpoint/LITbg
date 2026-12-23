@@ -94,9 +94,9 @@ That gives you four programs in `target\release`:
 
 | Program | What it is | RAM |
 |---|---|---|
-| `litbg-engine.exe` (0.4 MB) | The always-on engine. Tray icon: right-click to pause or exit. | about 20 MB playing 4K on two screens, 2 MB paused |
+| `litbg-engine.exe` (0.4 MB) | The always-on engine. Tray icon: right-click for the next wallpaper, to pause or to exit. | about 20 MB playing 4K on two screens, 2 MB paused |
 | `litbg-app.exe` (4.5 MB) | The Tauri control panel. Starts the engine for you. | about 80 MB while open, 0 MB when closed |
-| `litbg-web.exe` (0.6 MB) | Draws HTML, picture and web-address wallpapers. The engine starts it only while one is on screen. | about 50 MB per screen (a web view), 0 MB when none is showing |
+| `litbg-web.exe` (0.6 MB) | Draws HTML, GIF, WebP and web-address wallpapers. The engine starts it only while one is on screen. | about 50 MB per screen (a web view), 0 MB when none is showing |
 | `litbg.exe` (0.3 MB) | The command line, for scripts and hotkeys. | runs and exits |
 
 Coming from Lively? Click **Import from Lively** in the app, or run `litbg import-lively`. It copies the video wallpapers
@@ -117,6 +117,7 @@ litbg setwp --file https://example.com               # ...or a web address
 litbg closewp --monitor 2                           # clear one screen
 litbg pause                                         # and: litbg play
 litbg status                                        # screens, what plays where, engine RAM
+litbg next                                          # and: litbg prev
 litbg settings --pause-on-battery true --release-after 30
 litbg import-lively
 litbg quit                                          # stop the engine, restore your normal wallpaper
@@ -125,15 +126,31 @@ litbg quit                                          # stop the engine, restore y
 Settings live in `%APPDATA%\LITbg\config.json` and the library in `%APPDATA%\LITbg\library`.
 Start with Windows is a checkbox in the app (or `litbg-engine --autostart on`).
 
+## Wallpapers that change themselves
+
+Everything here is off until you set it up, in the app or from the command line:
+
+```powershell
+litbg playlist new Evening C:\clips --every 10m --shuffle         # files or a folder; 10 seconds to 24 hours
+litbg playlist play Evening --monitor 2                          # without --monitor: all screens, changing together
+litbg setup save Night                                           # remember what every screen shows now
+litbg schedule 07:00=Day 19:00=Night                             # or: litbg schedule system --light Day --dark Night
+litbg rule add blender.exe --setup Work                          # or: litbg rule add game.exe --pause
+litbg hotkey next Ctrl+Alt+Right                                 # also: prev, pause (Windows)
+```
+
+If several of these want a screen, this is the order: a wallpaper you just picked, then the first app rule whose program is running, then the schedule, then the screen's playlist, then its plain wallpaper.
+A pick stays until you press Next, the schedule moves on, or a rule starts or ends. Changes on a covered screen wait until you can see it.
+On Linux, bind `litbg next` and the others to keys in your desktop's settings.
+
 ## Web wallpapers (HTML, pictures, web addresses)
 
 LITbg also shows **HTML wallpapers** (an `.html` file, or a folder with `index.html` and its scripts and images), **pictures and GIFs**, and **web addresses**.
-They run in Microsoft Edge WebView2 inside a separate helper, `litbg-web.exe`, so the video engine keeps its small footprint.
+JPEG, PNG and BMP pictures are drawn once by the engine itself. Everything else here runs in Microsoft Edge WebView2 inside a separate helper, `litbg-web.exe`, so the video engine keeps its small footprint.
 
 - **Memory:** a web view costs far more than video. Measured here: about 100 MB for two screens (about 50 MB per screen) on top of the engine. It exists only while one of these wallpapers is on screen, and goes away after the "release after" delay when the screens are covered or paused. Video wallpapers are unaffected.
 - **Sound is muted**, and pages can't see your files outside their own folder.
 - **Lively import** brings over web, URL, GIF and picture wallpapers too (the whole page folder is copied). Lively's customize sliders and audio-reactive data aren't supported yet, so pages that depend on them show their default look.
-- Pictures and GIFs also go through the web view for now. A static picture could be drawn without it; that is on the list.
 - Windows only for now. WebView2 ships with Windows 11 and recent Windows 10.
 
 An example lives in [examples/html/aurora](examples/html/aurora): `litbg setwp --file examples\html\aurora`.

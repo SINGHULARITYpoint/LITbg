@@ -120,15 +120,8 @@ fn data_url(p: &Path) -> Option<String> {
 #[tauri::command(async)]
 fn library() -> Vec<LibItem> {
     let dir = library_dir();
-    let entries: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
-    // `name.jpg` next to `name.mp4`, `name/` or `name.url` is that wallpaper's preview, not a wallpaper.
-    let is_preview = |p: &PathBuf| {
-        let jpg = p.extension().map(|e| e.eq_ignore_ascii_case("jpg")).unwrap_or(false);
-        jpg && entries.iter().any(|o| o != p && o.file_stem() == p.file_stem() && o.extension() != p.extension())
-    };
-    let mut items: Vec<LibItem> = entries
+    litbg_ipc::library_items(&dir)
         .iter()
-        .filter(|p| !is_preview(p))
         .filter_map(|p| {
             let kind = litbg_ipc::kind_of(p)?;
             let size = if p.is_dir() { dir_size(p) } else { std::fs::metadata(p).map(|m| m.len()).unwrap_or(0) };
@@ -141,9 +134,7 @@ fn library() -> Vec<LibItem> {
                 thumb,
             })
         })
-        .collect();
-    items.sort_by_key(|a| a.name.to_lowercase());
-    items
+        .collect()
 }
 
 // Commands run off the UI thread so pipe calls never freeze the window.
@@ -223,6 +214,33 @@ fn clear_wallpaper(monitor: String) -> Result<(), String> {
     call(Request::ClearWallpaper { monitor }).map(|_| ())
 }
 
+#[tauri::command(async)]
+fn step_wallpaper(monitor: String, forward: bool) -> Result<Vec<String>, String> {
+    call(if forward { Request::Next { monitor } } else { Request::Prev { monitor } }).map(|r| r.messages)
+}
+
+/// Starts a playlist on a screen, or stops the one that is running there.
+#[tauri::command(async)]
+fn use_playlist(monitor: String, name: Option<String>) -> Result<(), String> {
+    call(Request::UsePlaylist { monitor, name }).map(|_| ())
+}
+
+#[tauri::command(async)]
+fn save_setup(name: String) -> Result<(), String> {
+    call(Request::SaveSetup { name }).map(|_| ())
+}
+
+#[tauri::command(async)]
+fn load_setup(name: String) -> Result<(), String> {
+    call(Request::LoadSetup { name }).map(|_| ())
+}
+
+/// Replaces playlists, setups, schedule, app rules and hotkeys.
+#[tauri::command(async)]
+fn set_auto(auto: litbg_ipc::Auto) -> Result<(), String> {
+    call(Request::SetAuto { auto }).map(|_| ())
+}
+
 // Commands run off the UI thread so pipe calls never freeze the window.
 #[tauri::command(async)]
 fn set_paused(paused: bool) -> Result<(), String> {
@@ -300,6 +318,11 @@ fn main() {
             remove_wallpaper,
             set_wallpaper,
             clear_wallpaper,
+            step_wallpaper,
+            use_playlist,
+            save_setup,
+            load_setup,
+            set_auto,
             set_paused,
             set_settings,
             set_taskbar,

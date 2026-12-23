@@ -15,8 +15,11 @@ use litbg_ipc::{Request, Response};
 use crate::backend;
 use crate::commands;
 use crate::config::{self, Config};
+use crate::commands::Change;
+use crate::director::Director;
+use crate::sense::{self, Senses};
 use crate::shared::{self, MonitorInfo};
-use crate::state::{QUIT, REBUILD};
+use crate::state::{HOTKEYS_DIRTY, QUIT, REBUILD, USER_PAUSED};
 
 pub struct Incoming {
     pub req: Request,
@@ -178,12 +181,28 @@ fn run(
 ) {
     let start = Instant::now();
     let mut idle = true;
+    let mut director = Director::new(sense::seed());
+    let mut senses = Senses::new();
+    let mut plan: Vec<(String, PathBuf)> = Vec::new();
+    let mut rule_pause = false;
+    let mut problem: Option<String> = None;
+    let mut replan_at = Instant::now();
     while !QUIT.load(Ordering::SeqCst) {
         if args.duration.is_some_and(|d| start.elapsed() >= d) {
             break;
         }
+        // Nobody wants a playlist to move on while playback is paused, so it waits.
+        let hidden: Vec<String> = match USER_PAUSED.load(Ordering::SeqCst) || rule_pause {
+            true => monitors.iter().map(|m| m.device.clone()).collect(),
+            false => Vec::new(),
+        };
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(inc) => {
+                let mut notes: Vec<String> = problem.iter().cloned().collect();
+                let keys = &cfg.auto.hotkeys;
+                if [&keys.pause, &keys.next, &keys.prev].iter().any(|k| !k.is_empty()) {
+                    notes.push("hotkeys only work on Windows: bind `litbg next`, `litbg prev` and `litbg pause` in your desktop's settings".into());
+                }
                 let mut ctx = commands::Ctx {
                     cfg: &mut cfg,
                     cfg_path,
@@ -193,33 +212,57 @@ fn run(
                     idle,
                     web_ram_mb: 0.0,
                     taskbar_note: "Windows only".into(),
+                    director: &mut director,
+                    senses: &senses,
+                    hidden: &hidden,
+                    notes,
                 };
-                let (resp, rebuild) = commands::handle(inc.req, &mut ctx);
-                if rebuild {
-                    REBUILD.store(true, Ordering::SeqCst);
+                let (resp, change) = commands::handle(inc.req, &mut ctx);
+                match change {
+                    Change::Nothing => {}
+                    Change::Plan => {
+                        problem = None;
+                        replan_at = Instant::now();
+                    }
+                    Change::Rebuild => REBUILD.store(true, Ordering::SeqCst),
                 }
                 let _ = inc.reply.send(resp);
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
+        HOTKEYS_DIRTY.store(false, Ordering::SeqCst);
         if REBUILD.swap(false, Ordering::SeqCst) {
             *monitors = backend.monitors();
-            let mut plan = shared::plan(&cfg, video.as_ref(), monitors);
-            plan.retain(|(_, p)| {
-                let video = litbg_ipc::kind_of(p) == Some(litbg_ipc::Kind::Video);
-                if !video {
-                    eprintln!("{}: web pages and pictures are only shown on Windows so far; skipped", p.display());
-                }
-                video
-            });
-            if let Err(e) = backend.apply(&plan) {
-                eprintln!("could not start playback: {e}");
+            director.forgive();
+            plan.clear();
+            let _ = backend.apply(&plan);
+            replan_at = Instant::now();
+        }
+        let mut failures = Vec::new();
+        if Instant::now() >= replan_at {
+            replan_at = Instant::now() + Duration::from_millis(250);
+            senses.update(&cfg);
+            let out = director.tick(&cfg, &senses.input(monitors, &hidden));
+            rule_pause = out.pause;
+            let wanted = match &video {
+                Some(_) => shared::plan(&cfg, video.as_ref(), monitors),
+                None => out.plan,
+            };
+            if wanted != plan {
+                plan = wanted;
+                failures.extend(backend.apply(&plan));
             }
         }
-        let paused = crate::state::USER_PAUSED.load(Ordering::SeqCst);
-        if let Err(e) = backend.tick(paused) {
-            eprintln!("playback error: {e}");
+        let paused = USER_PAUSED.load(Ordering::SeqCst) || rule_pause;
+        failures.extend(backend.tick(paused));
+        for f in failures {
+            eprintln!("playback error: {}", f.message);
+            if let Some(path) = &f.path {
+                director.failed(path);
+                replan_at = Instant::now();
+            }
+            problem = Some(f.message);
         }
         idle = paused || backend.visible_devices().is_empty();
     }

@@ -8,9 +8,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0};
 use windows::Win32::System::Variant::VT_I8;
-use windows::core::{GUID, HSTRING, Result};
-
-use crate::gpu::Gpu;
+use windows::core::{GUID, HSTRING, Interface, Result};
 
 const VIDEO_STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 
@@ -45,12 +43,12 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    pub fn open(gpu: &Gpu, path: &Path) -> Result<Self> {
+    pub fn open(manager: &IMFDXGIDeviceManager, path: &Path) -> Result<Self> {
         unsafe {
             let mut attrs: Option<IMFAttributes> = None;
             MFCreateAttributes(&mut attrs, 3)?;
             let attrs = attrs.unwrap();
-            attrs.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, &gpu.manager)?;
+            attrs.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, manager)?;
             attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
             attrs.SetUINT32(&MF_SOURCE_READER_DISABLE_DXVA, 0)?;
             let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path.as_os_str()), &attrs)?;
@@ -82,6 +80,21 @@ impl Decoder {
                 late: 0,
             })
         }
+    }
+
+    /// Decodes the first frame ahead of time, so that the next `poll` returns it at once.
+    pub fn prime(&mut self) -> Result<()> {
+        if self.pending.is_none() {
+            self.pending = self.read_next()?;
+        }
+        let Some((_, sample)) = &self.pending else {
+            return Err(windows::core::Error::new(MF_E_INVALID_STREAM_DATA, "the video has no pictures"));
+        };
+        // Only pictures that are already on the graphics card can be shown.
+        if unsafe { sample.GetBufferByIndex(0) }.and_then(|b| b.cast::<IMFDXGIBuffer>()).is_err() {
+            return Err(windows::core::Error::new(MF_E_UNSUPPORTED_FORMAT, "the graphics card can't decode this kind of video"));
+        }
+        Ok(())
     }
 
     /// Call after a pause so playback resumes at the held frame instead of skipping ahead.

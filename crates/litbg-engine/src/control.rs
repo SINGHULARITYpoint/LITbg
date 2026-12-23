@@ -12,6 +12,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Result, w};
 
+use crate::state::STEPS;
 pub use crate::state::{DISPLAY_OFF, LOCKED, USER_PAUSED};
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static TRAY_ENABLED: AtomicBool = AtomicBool::new(false);
@@ -19,6 +20,8 @@ static TRAY_ENABLED: AtomicBool = AtomicBool::new(false);
 const WM_TRAY: u32 = WM_APP + 1;
 const ID_TOGGLE: usize = 1;
 const ID_EXIT: usize = 2;
+const ID_NEXT: usize = 3;
+const ID_PREV: usize = 4;
 const WTS_SESSION_LOCK: usize = 7;
 const WTS_SESSION_UNLOCK: usize = 8;
 
@@ -70,6 +73,8 @@ fn show_menu(hwnd: HWND) {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
         let label = if USER_PAUSED.load(Ordering::SeqCst) { w!("Resume wallpaper") } else { w!("Pause wallpaper") };
+        let _ = AppendMenuW(menu, MF_STRING, ID_NEXT, w!("Next wallpaper"));
+        let _ = AppendMenuW(menu, MF_STRING, ID_PREV, w!("Previous wallpaper"));
         let _ = AppendMenuW(menu, MF_STRING, ID_TOGGLE, label);
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(menu, MF_STRING, ID_EXIT, w!("Exit LITbg"));
@@ -99,10 +104,17 @@ unsafe extern "system" fn control_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             }
             LRESULT(0)
         }
-        WM_COMMAND => {
+        // Hotkeys are registered under the same numbers as the menu items.
+        WM_COMMAND | WM_HOTKEY => {
             match wp.0 & 0xFFFF {
                 ID_TOGGLE => {
                     USER_PAUSED.fetch_xor(true, Ordering::SeqCst);
+                }
+                ID_NEXT => {
+                    STEPS.fetch_add(1, Ordering::SeqCst);
+                }
+                ID_PREV => {
+                    STEPS.fetch_sub(1, Ordering::SeqCst);
                 }
                 ID_EXIT => crate::QUIT.store(true, Ordering::SeqCst),
                 _ => {}
@@ -173,6 +185,31 @@ pub fn create(tray: bool) -> Result<HWND> {
         add_tray(hwnd);
         Ok(hwnd)
     }
+}
+
+/// Registers the hotkeys in the settings, replacing the earlier ones. Returns what didn't work.
+pub fn set_hotkeys(hwnd: HWND, keys: &litbg_ipc::Hotkeys) -> Vec<String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
+    let mut problems = Vec::new();
+    for (id, key) in [(ID_TOGGLE, &keys.pause), (ID_NEXT, &keys.next), (ID_PREV, &keys.prev)] {
+        unsafe {
+            let _ = UnregisterHotKey(Some(hwnd), id as i32);
+        }
+        if key.trim().is_empty() {
+            continue;
+        }
+        let (mods, vk) = match litbg_ipc::parse_hotkey(key) {
+            Ok(k) => k,
+            Err(e) => {
+                problems.push(format!("hotkey {e}"));
+                continue;
+            }
+        };
+        if unsafe { RegisterHotKey(Some(hwnd), id as i32, HOT_KEY_MODIFIERS(mods) | MOD_NOREPEAT, vk) }.is_err() {
+            problems.push(format!("the hotkey {key} is already used by Windows or another program: choose a different one"));
+        }
+    }
+    problems
 }
 
 const RUN_KEY: windows::core::PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");

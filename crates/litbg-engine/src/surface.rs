@@ -134,15 +134,8 @@ impl Surface {
             let vp_enum = gpu.vdev.CreateVideoProcessorEnumerator(&content)?;
             let vp = gpu.vdev.CreateVideoProcessor(&vp_enum, 0)?;
 
-            let scale = (w as f32 / vw as f32).max(h as f32 / vh as f32);
-            let cw = ((w as f32 / scale).round() as i32).min(vw as i32);
-            let ch = ((h as f32 / scale).round() as i32).min(vh as i32);
-            let src = RECT {
-                left: (vw as i32 - cw) / 2,
-                top: (vh as i32 - ch) / 2,
-                right: (vw as i32 - cw) / 2 + cw,
-                bottom: (vh as i32 - ch) / 2 + ch,
-            };
+            let (x, y, cw, ch) = crate::shared::cover((vw, vh), (w, h));
+            let src = RECT { left: x as i32, top: y as i32, right: (x + cw) as i32, bottom: (y + ch) as i32 };
             let dst = RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 };
             let vctx = &gpu.vctx;
             vctx.VideoProcessorSetStreamSourceRect(&vp, 0, true, Some(&src));
@@ -197,6 +190,19 @@ impl Surface {
             ManuallyDrop::drop(&mut stream.pInputSurface);
             r?;
             // Present without waiting for vblank: frames are already paced by the decoder clock.
+            self.swapchain.Present(0, DXGI_PRESENT(0)).ok()?;
+        }
+        self.presented += 1;
+        Ok(())
+    }
+}
+
+impl Surface {
+    /// Shows a picture that already has this screen's size.
+    pub fn present_picture(&mut self, gpu: &Gpu, picture: &ID3D11Texture2D) -> Result<()> {
+        unsafe {
+            let back: ID3D11Texture2D = self.swapchain.GetBuffer(0)?;
+            gpu.ctx.CopyResource(&back, picture);
             self.swapchain.Present(0, DXGI_PRESENT(0)).ok()?;
         }
         self.presented += 1;

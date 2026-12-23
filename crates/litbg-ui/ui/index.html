@@ -15,11 +15,22 @@
     <div class="status">
       <span id="state" class="state" role="status"><i class="dot"></i><span id="state-text">Connecting</span></span>
       <span id="ram" class="num"></span>
+      <button id="prev" class="icon" aria-label="Previous wallpaper" title="Previous wallpaper"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3v10M13 3 6 8l7 5z"/></svg></button>
+      <button id="next" class="icon" aria-label="Next wallpaper" title="Next wallpaper"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 3v10M3 3l7 5-7 5z"/></svg></button>
       <button id="pause" class="primary">Pause</button>
     </div>
   </header>
 
+  <nav aria-label="Pages">
+    <button data-goto="wallpapers" aria-current="page">Wallpapers</button>
+    <button data-goto="playlists">Playlists</button>
+    <button data-goto="schedule">Schedule</button>
+    <button data-goto="rules">App rules</button>
+    <button data-goto="settings">Settings</button>
+  </nav>
+
   <main>
+    <div data-page="wallpapers">
     <section aria-labelledby="h-screens">
       <div class="section-head">
         <h2 id="h-screens">Screens</h2>
@@ -44,7 +55,7 @@
         <button type="submit" class="primary">Add</button>
         <button type="button" id="url-cancel">Cancel</button>
       </form>
-      <p id="web-note" class="hint hidden">Web pages, pictures and GIFs run in a web view, which uses far more memory than video (roughly 50 MB per screen). It is only running while one of them is on screen.</p>
+      <p id="web-note" class="hint hidden">Web pages, GIFs and WebP pictures run in a web view, which uses far more memory than video (roughly 50 MB per screen). It is only running while one of them is on screen.</p>
       <div id="library" class="grid"></div>
       <div id="empty" class="empty hidden">
         <p class="empty-title">Nothing here yet</p>
@@ -52,6 +63,69 @@
       </div>
     </section>
 
+    </div>
+
+    <div data-page="playlists" hidden>
+    <section aria-labelledby="h-playlists">
+      <div class="section-head">
+        <h2 id="h-playlists">Playlists</h2>
+        <button id="new-playlist" class="primary">New playlist</button>
+      </div>
+      <p class="hint lead">A playlist changes the wallpaper by itself. Picking a wallpaper by hand holds it until you press Next.</p>
+      <div id="playlists" class="stack"></div>
+      <div id="no-playlists" class="empty" hidden>
+        <p class="empty-title">No playlists yet</p>
+        <p class="hint">Make one, add wallpapers from your library, and choose how long each one stays.</p>
+      </div>
+    </section>
+    </div>
+
+    <div data-page="schedule" hidden>
+    <section aria-labelledby="h-setups">
+      <div class="section-head">
+        <h2 id="h-setups">Setups</h2>
+        <form id="setup-form" class="inline-form">
+          <input id="setup-name" type="text" placeholder="Name, such as Evening" aria-label="Name for the setup" required>
+          <button type="submit" class="primary">Save what's on screen</button>
+        </form>
+      </div>
+      <p class="hint lead">A setup remembers what every screen shows, playlists included. The schedule and app rules switch between setups.</p>
+      <div id="setups" class="rows"></div>
+    </section>
+    <section aria-labelledby="h-schedule">
+      <div class="section-head">
+        <h2 id="h-schedule">Schedule</h2>
+        <select id="schedule-mode" aria-label="When setups change">
+          <option value="off">Off</option>
+          <option value="times">At set times</option>
+          <option value="system">With the light and dark theme</option>
+        </select>
+      </div>
+      <div id="schedule" class="rows"></div>
+    </section>
+    </div>
+
+    <div data-page="rules" hidden>
+    <section aria-labelledby="h-rules">
+      <div class="section-head">
+        <h2 id="h-rules">App rules</h2>
+        <button id="new-rule" class="primary">Choose a program</button>
+      </div>
+      <p class="hint lead">While a program runs, load a setup or pause the wallpaper. The first rule in the list whose program is running wins. Things go back when it closes.</p>
+      <div id="rules" class="rows"></div>
+      <form id="rule-form" class="inline-form below">
+        <input id="rule-app" type="text" placeholder="Or type a name, such as blender.exe" aria-label="Program name" required>
+        <button type="submit">Add</button>
+      </form>
+    </section>
+    </div>
+
+    <div data-page="settings" hidden>
+    <section aria-labelledby="h-hotkeys">
+      <div class="section-head"><h2 id="h-hotkeys">Hotkeys</h2></div>
+      <div id="hotkeys" class="rows"></div>
+      <p id="hotkey-note" class="warning" role="status" hidden></p>
+    </section>
     <section aria-labelledby="h-settings">
       <div class="section-head"><h2 id="h-settings">Settings</h2></div>
       <div class="rows">
@@ -68,9 +142,20 @@
         <button id="quit" class="danger">Stop engine</button>
       </div>
     </section>
+    </div>
   </main>
+
+  <dialog id="picker" aria-labelledby="picker-title">
+    <h2 id="picker-title">Add wallpapers</h2>
+    <div id="picker-grid" class="picker-grid"></div>
+    <div class="actions end">
+      <button id="picker-cancel">Cancel</button>
+      <button id="picker-add" class="primary">Add</button>
+    </div>
+  </dialog>
 
   <div id="toast" class="toast hidden" role="status"></div>
   <script src="app.js"></script>
+  <script src="auto.js"></script>
 </body>
 </html>

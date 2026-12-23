@@ -4,7 +4,7 @@
 //! The engine starts this program only while a web wallpaper is on screen and ends it when the
 //! wallpaper is paused for a while, because a web view needs far more memory than the video
 //! engine. Protocol with the engine, one line each:
-//!   stdout:  `HWND <number>` once the window exists
+//!   stdout:  `HWND <number>` once the window exists, `READY` once the page has loaded
 //!   stdin:   `hide` | `show` | `quit` (stdin closing also quits, so a crashed engine leaves nothing behind)
 //!
 //! Usage: litbg-web --src <html file | folder | image | address | .url file>
@@ -178,7 +178,14 @@ fn main() {
     let mut context = WebContext::new(Some(data_dir()));
     let mut builder = WebViewBuilder::new_with_web_context(&mut context)
         .with_transparent(false)
-        .with_background_color((0, 0, 0, 255));
+        .with_background_color((0, 0, 0, 255))
+        .with_on_page_load_handler(|event, _| {
+            // The engine keeps the old wallpaper on top until now.
+            if matches!(event, wry::PageLoadEvent::Finished) {
+                println!("READY");
+                let _ = std::io::stdout().flush();
+            }
+        });
     #[cfg(windows)]
     {
         use wry::WebViewBuilderExtWindows;

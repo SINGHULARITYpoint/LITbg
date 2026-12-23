@@ -63,6 +63,9 @@ pub struct Config {
     pub release_after_secs: u64,
     #[serde(default)]
     pub taskbar: TaskbarConfig,
+    /// Playlists, setups, schedule, app rules and hotkeys.
+    #[serde(flatten)]
+    pub auto: litbg_ipc::Auto,
 }
 
 fn default_release_after() -> u64 {
@@ -77,6 +80,7 @@ impl Default for Config {
             pause_on_battery: false,
             release_after_secs: default_release_after(),
             taskbar: TaskbarConfig::default(),
+            auto: Default::default(),
         }
     }
 }
@@ -110,10 +114,19 @@ impl Config {
     pub fn load(path: &Path) -> Option<Self> {
         // Paths saved before the rename point into the old "newBG" folder (JSON-escaped backslashes).
         let text = std::fs::read_to_string(path).ok()?.replace("\\\\newBG\\\\library\\\\", "\\\\LITbg\\\\library\\\\");
-        match serde_json::from_str(&text) {
-            Ok(c) => Some(c),
+        match serde_json::from_str::<Self>(&text) {
+            Ok(mut c) => {
+                // Someone may have edited the file by hand.
+                if let Err(e) = c.auto.check() {
+                    eprintln!("config {}: {e}", path.display());
+                }
+                Some(c)
+            }
             Err(e) => {
-                eprintln!("config {}: {e}", path.display());
+                // Saving will replace the file, so keep a copy of what could not be read.
+                let copy = path.with_extension("json.bad");
+                let _ = std::fs::copy(path, &copy);
+                eprintln!("config {}: {e} (a copy is in {})", path.display(), copy.display());
                 None
             }
         }
@@ -123,7 +136,18 @@ impl Config {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(path, serde_json::to_string_pretty(self).unwrap_or_default())
+        let text = serde_json::to_string_pretty(self)?;
+        // Write a new file and swap it in, so a crash half-way never costs the settings.
+        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let new = path.with_extension("json.new");
+        std::fs::write(&new, text)?;
+        std::fs::rename(&new, &path)
+    }
+
+    /// These settings with the wallpapers of an import.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn with_import(self, found: Config) -> Self {
+        Self { wallpapers: found.wallpapers, ..self }
     }
 
     /// The video for a monitor: an exact match first, then `*`.
@@ -133,5 +157,52 @@ impl Config {
             .find(|a| a.monitor.eq_ignore_ascii_case(device))
             .or_else(|| self.wallpapers.iter().find(|a| a.monitor == "*"))
             .map(|a| a.path.as_path())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_config_from_before_playlists_loads_with_everything_off() {
+        let old = r#"{"wallpapers":[{"monitor":"*","path":"a.mp4"}],"pause_on_battery":true,"release_after_secs":30}"#;
+        let c: Config = serde_json::from_str(old).unwrap();
+        assert_eq!(c.wallpapers.len(), 1);
+        assert!(c.pause_on_battery);
+        assert_eq!(c.auto, litbg_ipc::Auto::default());
+        assert_eq!(c.auto.schedule.mode, "off");
+    }
+
+    #[test]
+    fn playlists_survive_saving() {
+        let list = litbg_ipc::Playlist { name: "Night".into(), items: vec!["a.mp4".into()], every_secs: 60, shuffle: true };
+        let c = Config { auto: litbg_ipc::Auto { playlists: vec![list], ..Default::default() }, ..Default::default() };
+        let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.auto, c.auto);
+    }
+
+    #[test]
+    fn an_unreadable_file_is_set_aside_and_odd_values_are_tidied() {
+        let dir = std::env::temp_dir().join(format!("litbg-cfg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        std::fs::write(&path, "{ \"wallpapers\": [").unwrap();
+        assert!(Config::load(&path).is_none());
+        Config::default().save(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("config.json.bad")).unwrap(), "{ \"wallpapers\": [");
+        std::fs::write(&path, r#"{"playlists":[{"name":"a","items":["x.mp4"],"every_secs":0}]}"#).unwrap();
+        assert_eq!(Config::load(&path).unwrap().auto.playlists[0].every_secs, 10);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_import_changes_only_the_wallpapers() {
+        let list = litbg_ipc::Playlist { name: "Night".into(), ..Default::default() };
+        let mut c = Config { auto: litbg_ipc::Auto { playlists: vec![list], ..Default::default() }, ..Default::default() };
+        c.taskbar.mode = "acrylic".into();
+        let found = Config { wallpapers: vec![Assignment { monitor: "*".into(), path: "a.mp4".into() }], ..Default::default() };
+        let after = c.clone().with_import(found);
+        assert_eq!((after.wallpapers.len(), after.auto, after.taskbar.mode.as_str()), (1, c.auto, "acrylic"));
     }
 }

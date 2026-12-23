@@ -17,7 +17,7 @@ use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::{self, ZwlrLayerShellV1};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{self, Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1};
 
-use super::Backend;
+use super::{Backend, Failure};
 use crate::shared::MonitorInfo;
 
 #[link(name = "gstwayland-1.0")]
@@ -111,7 +111,14 @@ struct Player {
     idx: usize,
     pipeline: gst::Element,
     playing: bool,
+    /// Its first picture is on the screen.
+    ready: bool,
 }
+
+/// A player that was replaced keeps playing at most this long while the new one starts.
+const HANDOVER_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+/// Time for the compositor to show the new player's first picture before the old one goes.
+const HANDOVER_GRACE: std::time::Duration = std::time::Duration::from_millis(150);
 
 impl Player {
     fn stop(self) {
@@ -129,7 +136,10 @@ struct Wayland {
     compositor: wl_compositor::WlCompositor,
     layer_shell: ZwlrLayerShellV1,
     viewporter: wp_viewporter::WpViewporter,
-    pixel: wl_buffer::WlBuffer,
+    /// What a wallpaper surface shows before its first picture: black, or nothing while the
+    /// wallpaper it replaces is still underneath.
+    black: wl_buffer::WlBuffer,
+    clear: wl_buffer::WlBuffer,
 }
 
 fn connect() -> Result<Wayland, String> {
@@ -151,11 +161,12 @@ fn connect() -> Result<Wayland, String> {
         .bind::<wp_viewporter::WpViewporter, _, _>(&qh, 1..=1, ())
         .map_err(|_| "this compositor has no wp_viewporter".to_string())?;
     let shm = globals.bind::<wl_shm::WlShm, _, _>(&qh, 1..=1, ()).map_err(|e| format!("no wl_shm ({e})"))?;
-    let pixel = black_pixel(&shm, &qh)?;
+    let black = pixel(&shm, [0, 0, 0, 0xFF], &qh)?; // little-endian ARGB8888
+    let clear = pixel(&shm, [0; 4], &qh)?;
     // One round trip binds the outputs, a second delivers their properties.
     queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
     queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
-    Ok(Wayland { conn, queue, state, compositor, layer_shell, viewporter, pixel })
+    Ok(Wayland { conn, queue, state, compositor, layer_shell, viewporter, black, clear })
 }
 
 pub struct Linux {
@@ -163,6 +174,8 @@ pub struct Linux {
     monitors: Vec<MonitorInfo>,
     problem: Option<String>,
     players: Vec<Player>,
+    /// Replaced players, still on screen until their successor is ready, and when they must go.
+    leaving: Vec<(Player, std::time::Instant)>,
     last_report: std::time::Instant,
     /// Surfaces the pacer thread commits. See `spawn_pacer`.
     paced: std::sync::Arc<std::sync::Mutex<Vec<wl_surface::WlSurface>>>,
@@ -218,13 +231,13 @@ impl Linux {
                 }
                 let (paced, stop) = (Default::default(), std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
                 spawn_pacer(wl.conn.clone(), std::sync::Arc::clone(&paced), std::sync::Arc::clone(&stop));
-                Self { wl: Some(wl), monitors, problem, players: Vec::new(), last_report: std::time::Instant::now(), paced, stop }
+                Self { wl: Some(wl), monitors, problem, players: Vec::new(), leaving: Vec::new(), last_report: std::time::Instant::now(), paced, stop }
             }
             Err(e) => Self {
                 wl: None,
                 monitors: Vec::new(),
                 problem: Some(problem.unwrap_or(e)),
-                players: Vec::new(),
+                players: Vec::new(), leaving: Vec::new(),
                 last_report: std::time::Instant::now(),
                 paced: Default::default(),
                 stop: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
@@ -232,10 +245,16 @@ impl Linux {
         }
     }
 
+    fn drop_leaving(&mut self, device: &str) {
+        let (stop, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.leaving).into_iter().partition(|(p, _)| p.device == device);
+        self.leaving = keep;
+        stop.into_iter().for_each(|(p, _)| p.stop());
+    }
+
     /// Points the pacer thread at the wallpapers that are currently playing.
     fn sync_pacer(&self) {
         if let Ok(mut l) = self.paced.lock() {
-            *l = self.players.iter().filter(|p| p.playing).map(|p| p.surface.clone()).collect();
+            *l = self.players.iter().chain(self.leaving.iter().map(|(p, _)| p)).filter(|p| p.playing).map(|p| p.surface.clone()).collect();
         }
     }
 
@@ -243,7 +262,7 @@ impl Linux {
         self.wl.as_ref().map(|w| w.conn.backend().display_ptr() as usize)
     }
 
-    fn start_player(&mut self, device: &str, path: &Path) -> Result<Player, String> {
+    fn start_player(&mut self, device: &str, path: &Path, over_another: bool) -> Result<Player, String> {
         let display = self.display_ptr().ok_or("no Wayland connection")?;
         let wl = self.wl.as_mut().ok_or("no Wayland connection")?;
         let qh = wl.queue.handle();
@@ -275,10 +294,10 @@ impl Linux {
         if !wl.state.layers[idx].configured {
             return Err("the compositor never configured the wallpaper surface".into());
         }
-        // Map the wallpaper surface: one black pixel stretched over the screen.
+        // Map the wallpaper surface: one pixel stretched over the screen.
         let viewport = wl.viewporter.get_viewport(&surface, &qh, ());
         viewport.set_destination(w, h);
-        surface.attach(Some(&wl.pixel), 0, 0);
+        surface.attach(Some(if over_another { &wl.clear } else { &wl.black }), 0, 0);
         surface.commit();
         wl.queue.roundtrip(&mut wl.state).map_err(|e| e.to_string())?;
         eprintln!("surface: {device} {w}x{h} (layer-shell, background)");
@@ -323,7 +342,7 @@ impl Linux {
             }
         });
         pipeline.set_state(gst::State::Playing).map_err(|e| format!("could not play {}: {e}", path.display()))?;
-        Ok(Player { device: device.to_string(), path: path.to_path_buf(), layer, surface, viewport, idx, pipeline, playing: true })
+        Ok(Player { device: device.to_string(), path: path.to_path_buf(), layer, surface, viewport, idx, pipeline, playing: true, ready: false })
     }
 }
 
@@ -337,39 +356,45 @@ impl Backend for Linux {
     fn monitors(&self) -> Vec<MonitorInfo> {
         self.wl.as_ref().map(|w| infos(&w.state)).unwrap_or_else(|| self.monitors.clone())
     }
-    fn apply(&mut self, plan: &[(String, PathBuf)]) -> Result<(), String> {
+    fn apply(&mut self, plan: &[(String, PathBuf)]) -> Vec<Failure> {
         if self.problem.is_some() || self.wl.is_none() {
-            return Ok(());
+            return Vec::new();
         }
-        // Keep screens whose video did not change, stop the rest, start what is new.
-        let (keep, stop): (Vec<Player>, Vec<Player>) = std::mem::take(&mut self.players)
-            .into_iter()
-            .partition(|p| plan.iter().any(|(d, path)| *d == p.device && *path == p.path));
-        stop.into_iter().for_each(Player::stop);
-        self.players = keep;
-        let mut first_err = None;
+        let mut failures = Vec::new();
+        for p in std::mem::take(&mut self.players) {
+            match plan.iter().find(|(d, _)| *d == p.device) {
+                Some((_, path)) if *path == p.path => self.players.push(p),
+                // It has a picture: keep it until its successor has one too. An older one that was
+                // still waiting is hidden underneath by now.
+                Some(_) if p.ready => {
+                    self.drop_leaving(&p.device);
+                    self.leaving.push((p, std::time::Instant::now() + HANDOVER_LIMIT));
+                }
+                // Replaced before it showed anything: whatever is underneath stays.
+                Some(_) => p.stop(),
+                None => {
+                    self.drop_leaving(&p.device);
+                    p.stop();
+                }
+            }
+        }
         for (device, path) in plan {
             if self.players.iter().any(|p| &p.device == device) {
                 continue;
             }
-            match self.start_player(device, path) {
+            let over_another = self.leaving.iter().any(|(p, _)| &p.device == device);
+            match self.start_player(device, path, over_another) {
                 Ok(p) => self.players.push(p),
-                Err(e) => {
-                    eprintln!("{device}: {e}");
-                    first_err.get_or_insert(e);
-                }
+                Err(e) => failures.push(Failure { path: Some(path.clone()), message: format!("{device}: {e}") }),
             }
         }
         self.sync_pacer();
-        match first_err {
-            Some(e) if self.players.is_empty() => Err(e),
-            _ => Ok(()),
-        }
+        failures
     }
-    fn tick(&mut self, paused: bool) -> Result<(), String> {
-        let Some(wl) = self.wl.as_mut() else { return Ok(()) };
-        let report = self.last_report.elapsed() >= std::time::Duration::from_secs(5);
-        if report {
+    fn tick(&mut self, paused: bool) -> Vec<Failure> {
+        let mut failures = Vec::new();
+        let Some(wl) = self.wl.as_mut() else { return failures };
+        if self.last_report.elapsed() >= std::time::Duration::from_secs(5) {
             self.last_report = std::time::Instant::now();
             for p in &self.players {
                 let pos = p.pipeline.query_position::<gst::ClockTime>().map(|t| t.mseconds()).unwrap_or(0);
@@ -377,12 +402,17 @@ impl Backend for Linux {
                 eprintln!("{}: {:?} position {} ms", p.device, cur, pos);
             }
         }
-        wl.queue.roundtrip(&mut wl.state).map_err(|e| e.to_string())?;
+        if let Err(e) = wl.queue.roundtrip(&mut wl.state) {
+            failures.push(Failure { path: None, message: e.to_string() });
+            return failures;
+        }
         let mut changed = false;
-        let mut err = None;
-        for p in &mut self.players {
+        let mut gone = Vec::new();
+        let mut handovers = Vec::new();
+        for p in self.players.iter_mut().chain(self.leaving.iter_mut().map(|(p, _)| p)) {
             if wl.state.layers[p.idx].closed {
-                err = Some(format!("{}: the compositor removed the wallpaper surface (screen unplugged?)", p.device));
+                gone.push(p.idx);
+                failures.push(Failure { path: None, message: format!("{}: the compositor removed the wallpaper surface (screen unplugged?)", p.device) });
                 continue;
             }
             let want = !paused;
@@ -398,19 +428,42 @@ impl Backend for Linux {
                             // Loop by seeking: the decoder stays alive.
                             let _ = p.pipeline.seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT, gst::ClockTime::ZERO);
                         }
-                        gst::MessageView::Error(e) => err = Some(format!("{}: {} ({:?})", p.device, e.error(), e.debug())),
+                        gst::MessageView::Error(e) => failures.push(Failure {
+                            path: Some(p.path.clone()),
+                            message: format!("{}: {} ({:?})", p.path.display(), e.error(), e.debug()),
+                        }),
                         _ => {}
                     }
                 }
             }
+            if !p.ready {
+                let position = p.pipeline.query_position::<gst::ClockTime>().unwrap_or_default();
+                p.ready = p.pipeline.current_state() == gst::State::Playing && !position.is_zero();
+                if p.ready {
+                    let soon = std::time::Instant::now() + HANDOVER_GRACE;
+                    handovers.push((p.device.clone(), soon));
+                }
+            }
         }
+        for (device, soon) in handovers {
+            self.leaving.iter_mut().filter(|(p, _)| p.device == device).for_each(|(_, until)| *until = soon.min(*until));
+        }
+        let now = std::time::Instant::now();
+        if paused {
+            // The new video can't show a picture while paused, so the old one stays.
+            self.leaving.iter_mut().for_each(|(_, until)| *until = now + HANDOVER_LIMIT);
+        }
+        let (stop, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.leaving).into_iter().partition(|(p, until)| now >= *until || gone.contains(&p.idx));
+        self.leaving = keep;
+        changed |= !stop.is_empty() || !gone.is_empty();
+        stop.into_iter().for_each(|(p, _)| p.stop());
+        let (stop, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.players).into_iter().partition(|p| gone.contains(&p.idx));
+        self.players = keep;
+        stop.into_iter().for_each(Player::stop);
         if changed {
             self.sync_pacer();
         }
-        match err {
-            Some(e) => Err(e),
-            None => Ok(()),
-        }
+        failures
     }
     fn visible_devices(&self) -> Vec<String> {
         self.players.iter().filter(|p| p.playing).map(|p| p.device.clone()).collect()
@@ -426,16 +479,16 @@ macro_rules! ignore_events {
 }
 ignore_events!(wl_shm::WlShm, wl_shm_pool::WlShmPool, wl_buffer::WlBuffer, wp_viewporter::WpViewporter, wp_viewport::WpViewport);
 
-/// One opaque black pixel in shared memory. Stretched to the screen with wp_viewporter it makes
+/// One pixel in shared memory. Stretched to the screen with wp_viewporter it makes
 /// the wallpaper surface "mapped", which is what lets the video's sub-surface show, at no memory cost.
-fn black_pixel(shm: &wl_shm::WlShm, qh: &QueueHandle<State>) -> Result<wl_buffer::WlBuffer, String> {
+fn pixel(shm: &wl_shm::WlShm, argb: [u8; 4], qh: &QueueHandle<State>) -> Result<wl_buffer::WlBuffer, String> {
     use std::io::Write;
     use std::os::fd::AsFd;
     let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     let path = dir.join(format!("litbg-pixel-{}", std::process::id()));
     let mut file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&path);
-    file.write_all(&[0, 0, 0, 0xFF]).map_err(|e| e.to_string())?; // little-endian ARGB8888
+    file.write_all(&argb).map_err(|e| e.to_string())?;
     let pool = shm.create_pool(file.as_fd(), 4, qh, ());
     let buffer = pool.create_buffer(0, 1, 1, 4, wl_shm::Format::Argb8888, qh, ());
     pool.destroy();
@@ -448,7 +501,7 @@ impl Drop for Linux {
         if let Ok(mut l) = self.paced.lock() {
             l.clear();
         }
-        for p in std::mem::take(&mut self.players) {
+        for p in std::mem::take(&mut self.players).into_iter().chain(std::mem::take(&mut self.leaving).into_iter().map(|(p, _)| p)) {
             p.stop();
         }
     }

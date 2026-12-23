@@ -66,6 +66,29 @@ pub fn kind_of(p: &Path) -> Option<Kind> {
     }
 }
 
+/// A picture that never moves and that the engine can draw itself, without the web helper.
+pub fn is_still(p: &Path) -> bool {
+    if is_url(&p.to_string_lossy()) {
+        return false;
+    }
+    match ext(p).as_str() {
+        "jpg" | "jpeg" | "bmp" => true,
+        "png" => !is_animated_png(p),
+        _ => false,
+    }
+}
+
+/// An animated PNG has an `acTL` chunk before its first `IDAT`.
+fn is_animated_png(p: &Path) -> bool {
+    use std::io::Read;
+    let mut head = Vec::new();
+    if let Ok(f) = std::fs::File::open(p) {
+        let _ = f.take(64 * 1024).read_to_end(&mut head);
+    }
+    let find = |name: &[u8]| head.windows(4).position(|w| w == name);
+    find(b"acTL").is_some_and(|a| find(b"IDAT").is_none_or(|d| a < d))
+}
+
 /// How the web helper should load `p` (only for `Kind::Web` and `Kind::Image`).
 pub fn web_source(p: &Path) -> Option<WebSource> {
     let s = p.to_string_lossy();
@@ -97,6 +120,12 @@ pub fn label(k: Kind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_on_the_web_is_not_a_picture_file() {
+        assert!(!is_still(Path::new("https://example.com/webcam.jpg")));
+        assert!(is_still(Path::new("webcam.jpg")));
+    }
 
     #[test]
     fn kinds_by_extension_and_address() {
@@ -133,5 +162,25 @@ mod tests {
         std::fs::write(dir.join("index.html"), "<html></html>").unwrap();
         assert_eq!(kind_of(&dir), Some(Kind::Web));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stills() {
+        let dir = std::env::temp_dir().join(format!("litbg-still-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let p = dir.join(name);
+            std::fs::write(&p, bytes).unwrap();
+            p
+        };
+        let head = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR.................";
+        assert!(is_still(&file("a.png", &[&head[..], b"IDAT acTL"].concat())));
+        assert!(!is_still(&file("moving.png", &[&head[..], b"acTL........IDAT"].concat())));
+        assert!(is_still(&file("a.JPG", b"x")));
+        assert!(is_still(&file("a.bmp", b"x")));
+        for n in ["a.gif", "a.webp", "a.avif", "a.apng", "a.mp4"] {
+            assert!(!is_still(&file(n, b"x")), "{n}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

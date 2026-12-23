@@ -13,6 +13,10 @@
 
 mod commands;
 mod config;
+mod director;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod retry;
+mod sense;
 mod shared;
 mod state;
 
@@ -32,6 +36,8 @@ mod gpu;
 mod ipc_server;
 #[cfg(windows)]
 mod lively;
+#[cfg(windows)]
+mod still;
 #[cfg(windows)]
 mod surface;
 #[cfg(windows)]

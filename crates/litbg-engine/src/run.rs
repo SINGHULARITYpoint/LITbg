@@ -23,8 +23,11 @@ use shared::{MonitorInfo, plan as make_plan};
 fn infos(monitors: &[desktop::Monitor]) -> Vec<MonitorInfo> {
     monitors.iter().map(|m| m.info()).collect()
 }
+use commands::Change;
+use director::Director;
 use engine::Engine;
-use litbg_ipc::{Kind, kind_of};
+use litbg_ipc::{Kind, is_still, kind_of};
+use sense::Senses;
 use web::WebHost;
 
 
@@ -136,11 +139,11 @@ fn main() {
     }
 }
 
-/// Splits the plan into what the video engine plays and what the web helper shows.
 type Plan = Vec<(String, PathBuf)>;
 
+/// Splits the plan into what the engine draws itself and what the web helper shows.
 fn split_plan(plan: &[(String, PathBuf)]) -> (Plan, Plan) {
-    plan.iter().cloned().partition(|(_, p)| kind_of(p) == Some(Kind::Video))
+    plan.iter().cloned().partition(|(_, p)| kind_of(p) == Some(Kind::Video) || is_still(p))
 }
 
 fn clean_path(p: PathBuf) -> PathBuf {
@@ -159,12 +162,8 @@ fn run() -> Result<()> {
     }
     if args.import_lively {
         match lively::import(&commands::library_dir(&cfg_path)) {
-            Ok((mut cfg, report)) => {
-                if let Some(old) = Config::load(&cfg_path) {
-                    cfg.pause_on_battery = old.pause_on_battery;
-                    cfg.pause_on_maximized = old.pause_on_maximized;
-                    cfg.release_after_secs = old.release_after_secs;
-                }
+            Ok((found, report)) => {
+                let cfg = Config::load(&cfg_path).unwrap_or_default().with_import(found);
                 report.iter().for_each(|l| println!("{l}"));
                 cfg.save(&cfg_path).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
                 println!("saved {} wallpaper(s) to {}", cfg.wallpapers.len(), cfg_path.display());
@@ -218,7 +217,7 @@ fn run() -> Result<()> {
     let control = control::create(!args.no_tray)?;
     let (tx, rx) = mpsc::channel();
     ipc_server::spawn(tx, control);
-    let result = main_loop(&args, cfg, &cfg_path, video, rx);
+    let result = main_loop(&args, cfg, &cfg_path, video, rx, control);
     control::remove_tray(control);
     unsafe {
         let _ = DestroyWindow(control);
@@ -235,30 +234,40 @@ fn main_loop(
     cfg_path: &std::path::Path,
     mut video: Option<PathBuf>,
     rx: mpsc::Receiver<ipc_server::Incoming>,
+    control: HWND,
 ) -> Result<()> {
     let start = Instant::now();
     let mut monitors = desktop::monitors();
-    let mut plan = make_plan(&cfg, video.as_ref(), &infos(&monitors));
-    let (mut video_plan, mut web_plan) = split_plan(&plan);
-    if plan.is_empty() {
-        eprintln!("nothing assigned yet: use `litbg setwp`, the LITbg app, or --import-lively");
-    }
-    let mut engine: Option<Engine> = None;
-    let mut web: Option<WebHost> = None;
-    let mut web_covered = false;
+    let mut director = Director::new(sense::seed());
+    let mut senses = Senses::new();
+    let mut plan: Plan = Vec::new();
+    let (mut engine_plan, mut web_plan) = split_plan(&plan);
+    let mut engine = Engine::default();
+    let mut web = WebHost::default();
+    // Screens covered by a window, checked twice a second.
+    let mut covered: Vec<String> = Vec::new();
+    let mut rule_pause = false;
+    let mut hotkey_notes: Vec<String> = Vec::new();
+    let mut problem: Option<String> = None;
     let mut idle_since: Option<Instant> = None;
     let mut idle = false;
+    // A change made by hand while paused goes up right away; then the pause goes on.
+    let mut show_change = false;
     let mut trim_at: Option<Instant> = None;
     let mut loops_seen = 0u64;
-    let mut last_check = Instant::now() - Duration::from_secs(1);
+    let mut last_check: Option<Instant> = None;
+    let mut replan_at = Instant::now();
     let mut last_stats = Instant::now();
     let mut last_ws_check = Instant::now();
     let mut presented_at_stats = 0u64;
-    let mut build_failures = 0u32;
-    let mut web_failures = 0u32;
-    let mut retry_at = Instant::now();
+    let mut build_at = Instant::now();
+    // Grows while starting over doesn't help, for example while the graphics driver restarts.
+    let mut rebuild_pause = Duration::from_millis(300);
     let mut taskbar = crate::taskbar::Host::new();
     taskbar.apply(&cfg.taskbar);
+    if cfg.wallpapers.is_empty() && cfg.auto.playing.is_empty() && video.is_none() {
+        eprintln!("nothing assigned yet: use `litbg setwp`, the LITbg app, or --import-lively");
+    }
 
     while !QUIT.load(Ordering::SeqCst) {
         pump_messages();
@@ -266,147 +275,169 @@ fn main_loop(
             break;
         }
 
-        // Control requests from the CLI / app.
-        while let Ok(inc) = rx.try_recv() {
+        if last_check.is_none_or(|t| t.elapsed() >= Duration::from_millis(500)) {
+            last_check = Some(Instant::now());
+            covered = match args.no_pause {
+                true => Vec::new(),
+                false => monitors.iter().filter(|m| desktop::monitor_covered(m, cfg.pause_on_maximized)).map(|m| m.device.clone()).collect(),
+            };
+        }
+        let paused = control::USER_PAUSED.load(Ordering::SeqCst)
+            || rule_pause
+            || (!args.no_pause
+                && (control::LOCKED.load(Ordering::SeqCst)
+                    || control::DISPLAY_OFF.load(Ordering::SeqCst)
+                    || (cfg.pause_on_battery && on_battery())));
+        let hidden: Vec<String> = if paused { monitors.iter().map(|m| m.device.clone()).collect() } else { covered.clone() };
+
+        // Control requests from the CLI / app, and Next and Previous from the tray and the hotkeys.
+        let screens = infos(&monitors);
+        let mut steps = crate::state::STEPS.swap(0, Ordering::SeqCst);
+        loop {
+            let incoming = if steps == 0 { rx.try_recv().ok() } else { None };
+            if steps == 0 && incoming.is_none() {
+                break;
+            }
             let mut ctx = commands::Ctx {
                 cfg: &mut cfg,
                 cfg_path,
                 video_override: &mut video,
-                monitors: &infos(&monitors),
-                visible: engine
-                    .as_ref()
-                    .map(|e| e.visible_devices())
-                    .unwrap_or_default()
-                    .into_iter()
-                    .chain(web.as_ref().map(|w| w.devices()).unwrap_or_default())
-                    .collect(),
+                monitors: &screens,
+                visible: engine.visible_devices().into_iter().chain(web.visible_devices()).collect(),
                 idle,
-                web_ram_mb: web.as_ref().map(|w| w.memory_mb()).unwrap_or(0.0),
+                web_ram_mb: if web.is_empty() { 0.0 } else { web.memory_mb() },
                 taskbar_note: taskbar.note(),
+                director: &mut director,
+                senses: &senses,
+                hidden: &hidden,
+                notes: hotkey_notes.iter().chain(&problem).cloned().collect(),
             };
-            let (resp, rebuild) = commands::handle(inc.req, &mut ctx);
-            if rebuild {
-                REBUILD.store(true, Ordering::SeqCst);
-                build_failures = 0;
-                web_failures = 0;
+            let change = match incoming {
+                Some(inc) => {
+                    let (resp, change) = commands::handle(inc.req, &mut ctx);
+                    let _ = inc.reply.send(resp);
+                    change
+                }
+                None => {
+                    let forward = steps > 0;
+                    steps -= steps.signum();
+                    commands::step(&mut ctx, "*", forward).1
+                }
+            };
+            match change {
+                Change::Nothing => {}
+                Change::Plan => {
+                    problem = None;
+                    replan_at = Instant::now();
+                }
+                Change::Rebuild => REBUILD.store(true, Ordering::SeqCst),
             }
-            let _ = inc.reply.send(resp);
         }
 
         if crate::state::TASKBAR_DIRTY.swap(false, Ordering::SeqCst) {
             taskbar.apply(&cfg.taskbar);
         }
         taskbar.tick();
+        if crate::state::HOTKEYS_DIRTY.swap(false, Ordering::SeqCst) {
+            hotkey_notes = control::set_hotkeys(control, &cfg.auto.hotkeys);
+        }
 
         if REBUILD.swap(false, Ordering::SeqCst) {
             eprintln!("rebuilding (display, Explorer or settings changed)");
-            engine = None;
-            web = None;
+            engine = Engine::default();
+            web = WebHost::default();
             monitors = desktop::monitors();
-            plan = make_plan(&cfg, video.as_ref(), &infos(&monitors));
-            (video_plan, web_plan) = split_plan(&plan);
-            retry_at = Instant::now() + Duration::from_millis(300);
+            last_check = None;
+            director.forgive();
+            problem = None;
+            build_at = Instant::now() + rebuild_pause;
+            rebuild_pause = (rebuild_pause * 2).min(Duration::from_secs(5));
+            replan_at = Instant::now();
+            continue;
         }
 
-        let covered_by_plan = |p: &[(String, PathBuf)]| {
-            monitors
-                .iter()
-                .filter(|m| p.iter().any(|(d, _)| *d == m.device))
-                .all(|m| desktop::monitor_covered(m, HWND::default(), cfg.pause_on_maximized))
-        };
-        let mut video_covered = video_plan.is_empty() || (idle_since.is_some() && engine.is_none());
-        if last_check.elapsed() >= Duration::from_millis(500) {
-            last_check = Instant::now();
-            video_covered = video_plan.is_empty()
-                || (!args.no_pause
-                    && match engine.as_mut() {
-                        Some(e) => e.update_coverage(cfg.pause_on_maximized),
-                        None => covered_by_plan(&video_plan),
-                    });
-            web_covered = web_plan.is_empty() || (!args.no_pause && covered_by_plan(&web_plan));
-        } else if let Some(e) = engine.as_ref() {
-            video_covered = !args.no_pause && e.groups.iter().all(|g| g.surfaces.iter().all(|s| s.covered));
+        if Instant::now() >= replan_at {
+            replan_at = Instant::now() + Duration::from_millis(250);
+            senses.update(&cfg);
+            let out = director.tick(&cfg, &senses.input(&screens, &hidden));
+            rule_pause = out.pause;
+            let wanted = match &video {
+                Some(_) => make_plan(&cfg, video.as_ref(), &screens),
+                None => out.plan,
+            };
+            if wanted != plan {
+                plan = wanted;
+                (engine_plan, web_plan) = split_plan(&plan);
+                show_change = true;
+                if !args.no_trim {
+                    trim_at = Some(Instant::now() + Duration::from_secs(2));
+                }
+            }
         }
-        let all_covered = video_covered && (web_plan.is_empty() || web_covered);
-        let paused = control::USER_PAUSED.load(Ordering::SeqCst)
-            || (!args.no_pause
-                && (control::LOCKED.load(Ordering::SeqCst)
-                    || control::DISPLAY_OFF.load(Ordering::SeqCst)
-                    || (cfg.pause_on_battery && on_battery())));
-        idle = plan.is_empty() || paused || all_covered;
 
+        engine.cover(&covered);
+        web.cover(&hidden);
+        idle = plan.iter().all(|(d, _)| hidden.contains(d));
+        let mut failures = Vec::new();
+        show_change &= !(engine_plan.iter().all(|(d, p)| engine.showing(d, p)) && web_plan.iter().all(|(d, p)| web.showing(d, p)));
+        if idle && show_change && idle_since.is_some() {
+            idle_since = Some(Instant::now()); // the decoders are needed a little longer
+        }
         if idle {
             let since = *idle_since.get_or_insert_with(|| {
                 eprintln!("paused");
                 Instant::now()
             });
             let release_after = Duration::from_secs(cfg.release_after_secs);
-            if engine.is_some() && (plan.is_empty() || since.elapsed() >= release_after) {
-                eprintln!("paused for {}s: releasing decoders", release_after.as_secs());
-                engine = None;
+            if since.elapsed() >= release_after && (engine.has_videos() || !web.is_empty()) {
+                eprintln!("paused for {}s: releasing decoders and web views", release_after.as_secs());
+                engine.release_videos();
+                web = WebHost::default();
                 trim_at = Some(Instant::now());
-            }
-            if let Some(w) = web.as_mut() {
-                w.set_visible(false);
-                if plan.is_empty() || since.elapsed() >= release_after {
-                    eprintln!("paused for {}s: closing the web view", release_after.as_secs());
-                    web = None;
-                }
             }
         } else {
             if idle_since.take().is_some() {
                 eprintln!("resumed");
             }
-            if let Some(w) = web.as_mut() {
-                w.set_visible(true);
-                if w.any_exited() {
-                    eprintln!("the web view closed: restarting it");
-                    web = None;
-                    retry_at = Instant::now() + Duration::from_secs(2);
-                }
-            }
-            if web.is_none() && !web_plan.is_empty() && Instant::now() >= retry_at && web_failures < 5 {
-                match WebHost::build(&web_plan, &monitors) {
-                    Ok(w) => {
-                        web = Some(w);
-                        web_failures = 0;
-                    }
-                    Err(e) => {
-                        web_failures += 1;
-                        eprintln!("could not start the web wallpaper ({e}); attempt {web_failures} of 5");
-                        retry_at = Instant::now() + Duration::from_secs(3);
-                    }
-                }
-            }
-            if engine.is_none() && !video_plan.is_empty() && Instant::now() >= retry_at && build_failures < 5 {
-                match Engine::build(&video_plan, &monitors) {
-                    Ok(e) => {
-                        loops_seen = e.loops();
-                        engine = Some(e);
-                        build_failures = 0;
-                        if !args.no_trim {
-                            trim_at = Some(Instant::now() + Duration::from_secs(2));
-                        }
-                    }
-                    Err(e) => {
-                        build_failures += 1;
-                        eprintln!("could not start playback ({e}); attempt {build_failures} of 5");
-                        retry_at = Instant::now() + Duration::from_secs(2);
-                    }
-                }
+        }
+        if (!idle || show_change) && Instant::now() >= build_at {
+            failures.extend(web.apply(&web_plan, &monitors));
+            if let Err(e) = engine.apply(&engine_plan, &monitors) {
+                eprintln!("could not start playback ({e}): rebuilding");
+                REBUILD.store(true, Ordering::SeqCst);
             }
         }
 
-        if let Some(e) = engine.as_mut() {
-            if let Err(err) = e.tick(idle) {
-                eprintln!("playback error ({err}): rebuilding");
+        failures.extend(web.tick());
+        match engine.tick(paused) {
+            Ok(f) => failures.extend(f),
+            Err(e) => {
+                eprintln!("playback error ({e}): rebuilding");
                 REBUILD.store(true, Ordering::SeqCst);
             }
-            if e.loops() != loops_seen {
-                loops_seen = e.loops();
-                if !args.no_trim {
-                    trim_at = Some(Instant::now() + Duration::from_millis(600));
-                }
+        }
+        for (path, message) in failures {
+            eprintln!("giving up on {message}");
+            if video.as_ref() == Some(&path) {
+                video = None;
+            }
+            director.failed(&path);
+            problem = Some(format!("could not show {message}"));
+            replan_at = Instant::now();
+        }
+        // Video, picture or page: what a screen showed before goes once the new one is up.
+        let on = |p: &Plan, up: &dyn Fn(&str, &std::path::Path) -> bool, d: &str| p.iter().any(|(pd, path)| pd == d && up(d, path));
+        let engine_keep: Vec<&str> = screens.iter().map(|m| m.device.as_str())
+            .filter(|d| plan.iter().any(|(pd, _)| pd == d) && !on(&web_plan, &|d, p| web.showing(d, p), d)).collect();
+        let web_keep: Vec<&str> = screens.iter().map(|m| m.device.as_str())
+            .filter(|d| plan.iter().any(|(pd, _)| pd == d) && !on(&engine_plan, &|d, p| engine.showing(d, p), d)).collect();
+        engine.keep(&engine_keep);
+        web.keep(&web_keep);
+
+        if engine.loops() != loops_seen {
+            loops_seen = engine.loops();
+            if !args.no_trim {
+                trim_at = Some(Instant::now() + Duration::from_millis(600));
             }
         }
         if trim_at.is_some_and(|t| Instant::now() >= t) {
@@ -415,16 +446,21 @@ fn main_loop(
         }
         // The GPU driver keeps adding pages for high-bitrate and long clips between loops
         // (measured 35-80 MB without this), so cap the working set once a second while playing.
-        if !args.no_trim && engine.is_some() && last_ws_check.elapsed() >= Duration::from_secs(1) {
+        if !engine.is_empty() && last_ws_check.elapsed() >= Duration::from_secs(1) {
             last_ws_check = Instant::now();
-            if memory_mb_ws().0 > TRIM_ABOVE_MB {
+            if !args.no_trim && memory_mb_ws().0 > TRIM_ABOVE_MB {
                 trim_working_set();
+            }
+            if engine.check().is_err() {
+                REBUILD.store(true, Ordering::SeqCst);
+            } else if engine.presented() > 0 {
+                rebuild_pause = Duration::from_millis(300);
             }
         }
 
         if last_stats.elapsed() >= Duration::from_secs(10) {
             let (ws, commit) = memory_mb_ws();
-            let presented = engine.as_ref().map(|e| e.presented()).unwrap_or(0);
+            let presented = engine.presented();
             let fps = presented.saturating_sub(presented_at_stats) as f64 / last_stats.elapsed().as_secs_f64();
             eprintln!("t={:>5.0}s presents/s={fps:>5.1} private_ws={ws:.1}MB commit={commit:.1}MB{}",
                 start.elapsed().as_secs_f64(), if idle { " paused" } else { "" });
@@ -433,8 +469,10 @@ fn main_loop(
         }
 
         unsafe {
-            if engine.is_some() && !idle {
+            if engine.has_videos() && !idle {
                 DCompositionWaitForCompositorClock(None, 50);
+            } else if web.starting() {
+                MsgWaitForMultipleObjects(None, false, 30, QS_ALLINPUT);
             } else {
                 MsgWaitForMultipleObjects(None, false, 250, QS_ALLINPUT);
             }

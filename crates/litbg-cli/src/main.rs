@@ -1,5 +1,7 @@
 //! `litbg`: control the running LITbg engine. Command names follow Lively's CLI where they overlap.
 
+mod auto;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -13,6 +15,17 @@ litbg - control the LITbg wallpaper engine
                                             index.html, or https:// address (M: 1, 2, \\\\.\\DISPLAY2 or * = all, default *)
   litbg closewp [--monitor M]               remove the wallpaper (default: all monitors)
   litbg pause | play                        pause or resume playback
+  litbg next | prev [--monitor M]           the next or previous wallpaper of the playlist (or of the library)
+  litbg playlist                            list the playlists
+  litbg playlist new NAME FILES... [--every 10m] [--shuffle]      (or a folder; 30s, 10m, 2h; 10s to 24h)
+  litbg playlist set NAME [--every 10m] [--shuffle on|off]
+  litbg playlist play NAME [--monitor M] | stop [--monitor M] | delete NAME
+  litbg setup [save NAME | load NAME | delete NAME]               what is on all screens, under a name
+  litbg schedule 07:00=NAME 19:00=NAME | system --light NAME --dark NAME | off
+                                            load setups by time of day, or with the light and dark theme
+  litbg rule [add APP --setup NAME | add APP --pause | delete APP]
+                                            load a setup, or pause, while a program runs
+  litbg hotkey [pause|next|prev Ctrl+Alt+Right|off]               Windows
   litbg settings [--pause-on-maximized true|false] [--pause-on-battery true|false] [--release-after SECS]
   litbg taskbar off|clear|solid|acrylic [--tint AARRGGBB] [--line show|hide] [--maximized same|off|clear|solid|acrylic]
                                             Windows: make the taskbar see-through (needs litbg_tap.dll next to the engine)
@@ -58,6 +71,14 @@ fn start_engine() -> Result<(), String> {
     Err("engine did not answer after 5 s".into())
 }
 
+fn ask(req: &Request) -> Result<Response, String> {
+    match send(req) {
+        Err(ClientError::NotRunning) => Err("LITbg is not running (try: litbg start)".into()),
+        Err(e) => Err(e.to_string()),
+        Ok(r) => Ok(r),
+    }
+}
+
 fn print_status(r: &Response) {
     let Some(s) = &r.status else { return };
     let web = if s.web_ram_mb > 0.0 { format!(" + {:.0} MB web view", s.web_ram_mb) } else { String::new() };
@@ -65,7 +86,8 @@ fn print_status(r: &Response) {
         if s.user_paused { "paused by you" } else if s.paused { "paused (hidden)" } else { "playing" });
     for m in &s.monitors {
         let what = m.path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(nothing)".into());
-        println!("  {} {} {}x{}{}  {}  {}", m.index, m.device, m.width, m.height, if m.primary { " primary" } else { "" },
+        let why = if m.why.is_empty() { String::new() } else { format!("  ({})", m.why) };
+        println!("  {} {} {}x{}{}  {}  {}{why}", m.index, m.device, m.width, m.height, if m.primary { " primary" } else { "" },
             if m.playing { "playing" } else { "idle   " }, what);
     }
     println!("  pause on maximized: {}  pause on battery: {}  release after: {}s",
@@ -73,6 +95,7 @@ fn print_status(r: &Response) {
     if !s.taskbar.is_empty() && s.taskbar != "off" {
         println!("  translucent taskbar: {}", s.taskbar);
     }
+    s.notes.iter().for_each(|n| println!("  note: {n}"));
     println!("  config: {}", s.config_path.display());
 }
 
@@ -82,7 +105,20 @@ fn run(args: Vec<String>) -> Result<(), String> {
         return Ok(());
     };
     let rest = &args[1..];
+    let monitor = || flag(rest, "--monitor").unwrap_or_else(|| "*".into());
     let req = match cmd {
+        "next" => Request::Next { monitor: monitor() },
+        "prev" | "previous" => Request::Prev { monitor: monitor() },
+        "playlist" | "setup" | "schedule" | "rule" | "hotkey" => {
+            let auto = ask(&Request::Status)?.status.map(|s| s.auto).unwrap_or_default();
+            match auto::command(cmd, rest, auto).ok_or("unknown command")?? {
+                auto::Todo::Send(req) => req,
+                auto::Todo::Show(lines) => {
+                    lines.iter().for_each(|l| println!("{l}"));
+                    return Ok(());
+                }
+            }
+        }
         "status" => Request::Status,
         "setwp" => {
             let file = flag(rest, "--file").ok_or("setwp needs --file <video, picture, .html file, folder or https:// address>")?;
@@ -120,11 +156,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
         }
         other => return Err(format!("unknown command {other}\n\n{HELP}")),
     };
-    let resp = match send(&req) {
-        Err(ClientError::NotRunning) => return Err("LITbg is not running (try: litbg start)".into()),
-        Err(e) => return Err(e.to_string()),
-        Ok(r) => r,
-    };
+    let resp = ask(&req)?;
     resp.messages.iter().for_each(|m| println!("{m}"));
     if !resp.ok {
         return Err(resp.error.unwrap_or_else(|| "failed".into()));

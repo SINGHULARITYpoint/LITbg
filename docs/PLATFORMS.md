@@ -11,6 +11,8 @@ LITbg 1.0 will not ship until it works on Windows, Linux and macOS. This is wher
 | Finds screens | works | works on Wayland (tested in headless Sway) | not written |
 | HTML, picture and web-address wallpapers | **works** (separate `litbg-web` helper with WebView2) | not written | not written |
 | Draws video behind the desktop | **works** | **works on Sway and other `wlr-layer-shell` desktops (tested in headless Sway in CI, software decoding)**; GNOME, X11 and real-GPU decoding untested | **not written** |
+| Playlists, setups, schedule, app rules | works | works (playlists and rules tested in headless Sway) | decides, but nothing is drawn |
+| Hotkeys | works | bind the `litbg` commands in your desktop | bind the `litbg` commands |
 | Memory and speed measured | yes ([BENCHMARKS.md](BENCHMARKS.md)) | no | no |
 
 "Builds in CI" means every push compiles that platform and runs the tests, so we find out as soon as something breaks.
