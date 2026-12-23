@@ -6,7 +6,8 @@
 .DESCRIPTION
   Starts its own engine with a throwaway config, so no other LITbg engine may be running. It minimizes
   all windows for about a minute (the desktop has to be visible) and brings them back afterwards.
-  Leave mouse and keyboard alone while it runs.
+  Leave mouse and keyboard alone while it runs. The screens must be on and unlocked: on a dark or
+  locked screen there is nothing to see, so it stops at once.
 
   1. A red and a blue video take turns on all screens: every sample must be red or blue.
   2. The first screen keeps changing while the others play on: their frame rate must hold.
@@ -43,6 +44,9 @@ public static class Eye {
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
     [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
     [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr r, Proc p, IntPtr d);
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+    // Keeps the screens on (until this program ends), or lets them turn off again.
+    public static void StayAwake(bool on) { SetThreadExecutionState(on ? 0x80000003 : 0x80000000); }
     delegate bool Proc(IntPtr m, IntPtr dc, ref RECT r, IntPtr d);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
     public static List<RECT> Screens = new List<RECT>();
@@ -84,11 +88,16 @@ function Check([bool]$ok, [string]$what) { if ($ok) { "ok:   $what" } else { "FA
 $engine = Start-Process "$Bin\litbg-engine.exe" "--config `"$work\config.json`" --no-pause --no-tray" -PassThru -RedirectStandardError "$work\engine.log" -WindowStyle Hidden
 $shell = New-Object -ComObject Shell.Application
 try {
+    [Eye]::StayAwake($true)
     foreach ($i in 1..50) { Start-Sleep -Milliseconds 100; & $cli status *> $null; if (-not $LASTEXITCODE) { break } }
     $shell.MinimizeAll(); Start-Sleep 1
     $screens = [Eye]::Screens.Count
 
     Lit setwp --file "$Clips\red.mp4" | Out-Null; Start-Sleep 4
+    foreach ($s in 0..($screens - 1)) {
+        $see = [Eye]::Now($s)
+        if ($see -ne 'red') { throw "screen $($s + 1) shows $see instead of the red test video: it is off, locked or covered, or the engine draws nothing. Nothing was tested." }
+    }
     $before = Ram
     Lit playlist new Two "$Clips\red.mp4" "$Clips\blue.mp4" --every 1h | Out-Null
     Lit playlist play Two | Out-Null; Start-Sleep 1
@@ -140,6 +149,7 @@ try {
     Check (-not (Get-Process litbg-web -ErrorAction SilentlyContinue)) "pictures use no web view; the engine is at $(Ram) MB with them"
 }
 finally {
+    [Eye]::StayAwake($false)
     $shell.UndoMinimizeALL()
     & $cli quit *> $null
     if (-not $engine.WaitForExit(5000)) { $engine.Kill() }
