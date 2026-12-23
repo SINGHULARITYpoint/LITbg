@@ -252,7 +252,7 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, Change) {
             #[cfg(not(windows))]
             {
                 let _ = (mode, tint, hide_line, maximized);
-                return (Response::err("the translucent taskbar is Windows only"), Change::Nothing);
+                (Response::err("the translucent taskbar is Windows only"), Change::Nothing)
             }
             #[cfg(windows)]
             {

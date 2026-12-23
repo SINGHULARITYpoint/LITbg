@@ -7,6 +7,7 @@ use litbg_ipc::{Auto, Playlist, Request, Rule, Schedule, Slot, app_key};
 
 /// What a command comes down to.
 #[derive(Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)] // one of these exists per run of the program
 pub enum Todo {
     /// Print these lines.
     Show(Vec<String>),

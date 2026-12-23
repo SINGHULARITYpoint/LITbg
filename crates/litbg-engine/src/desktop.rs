@@ -120,19 +120,29 @@ pub fn screen_to_parent(parent: HWND, r: RECT) -> RECT {
     RECT { left: pts[0].x, top: pts[0].y, right: pts[1].x, bottom: pts[1].y }
 }
 
-/// Places `hwnd` inside the desktop layout, covering `screen_rect`.
+/// Places `hwnd` inside the desktop layout, covering `screen_rect`, on top of other wallpapers and
+/// behind the icons.
 pub fn attach(hwnd: HWND, layout: Layout, screen_rect: RECT) -> Result<()> {
+    let insert_after = match layout {
+        Layout::Raised { defview, .. } => defview,
+        Layout::Legacy { .. } => HWND_TOP,
+    };
+    attach_after(hwnd, layout, screen_rect, insert_after)
+}
+
+/// Like `attach`, but underneath everything else on the desktop.
+pub fn attach_below(hwnd: HWND, layout: Layout, screen_rect: RECT) -> Result<()> {
+    attach_after(hwnd, layout, screen_rect, HWND_BOTTOM)
+}
+
+fn attach_after(hwnd: HWND, layout: Layout, screen_rect: RECT, insert_after: HWND) -> Result<()> {
     unsafe {
         let parent = layout.parent();
         SetParent(hwnd, Some(parent))?;
         let r = screen_to_parent(parent, screen_rect);
-        let insert_after = match layout {
-            Layout::Raised { defview, .. } => Some(defview),
-            Layout::Legacy { .. } => Some(HWND_TOP),
-        };
         SetWindowPos(
             hwnd,
-            insert_after,
+            Some(insert_after),
             r.left,
             r.top,
             r.right - r.left,
@@ -173,10 +183,10 @@ fn class_name(hwnd: HWND) -> String {
 }
 
 /// True when the foreground window hides the given monitor (fullscreen, or maximized on it).
-pub fn monitor_covered(mon: &Monitor, own: HWND, count_maximized: bool) -> bool {
+pub fn monitor_covered(mon: &Monitor, count_maximized: bool) -> bool {
     unsafe {
         let fg = GetForegroundWindow();
-        if fg.0.is_null() || fg == own || !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() {
+        if fg.0.is_null() || !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() {
             return false;
         }
         if SHELL_CLASSES.contains(&class_name(fg).as_str()) {

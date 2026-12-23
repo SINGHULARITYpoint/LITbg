@@ -79,7 +79,7 @@ impl Default for Schedule {
     }
 }
 
-/// While `app` runs: load a setup, pause, or both.
+/// While `app` runs: load a setup, or pause.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Rule {
     /// Program name such as `blender.exe`; case and `.exe` don't matter.
@@ -163,6 +163,10 @@ impl Auto {
             if r.setup.is_none() && !r.pause {
                 return Err(format!("the rule for {} does nothing: give it a setup or make it pause", r.app));
             }
+        }
+
+        if let Some(r) = self.rules.iter().find(|r| r.setup.is_some() && r.pause) {
+            return Err(format!("the rule for {} can load a setup or pause, not both", r.app));
         }
 
         let mut seen = Vec::new();
@@ -325,6 +329,7 @@ mod tests {
         assert!(rule("blender.exe", Some("Work"), false).is_ok());
         assert!(rule("game", None, true).is_ok());
         assert!(rule("game", None, false).is_err());
+        assert!(rule("game", Some("Work"), true).is_err());
         assert!(rule(" ", None, true).is_err());
     }
 

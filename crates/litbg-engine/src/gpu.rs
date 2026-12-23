@@ -14,6 +14,7 @@ pub struct Gpu {
     pub name: String,
     pub device: ID3D11Device,
     pub vdev: ID3D11VideoDevice,
+    pub ctx: ID3D11DeviceContext,
     pub vctx: ID3D11VideoContext,
     pub factory: IDXGIFactory2,
     pub dcomp: IDCompositionDevice,
@@ -51,6 +52,11 @@ pub fn adapter_luid(adapter: &IDXGIAdapter1) -> Result<u64> {
 }
 
 impl Gpu {
+    /// An error if the device was reset or removed (driver update, crash, unplugged GPU).
+    pub fn check(&self) -> Result<()> {
+        unsafe { self.device.GetDeviceRemovedReason() }
+    }
+
     pub fn new(adapter: &IDXGIAdapter1) -> Result<Self> {
         let (luid, name) = describe(adapter)?;
         unsafe {
@@ -88,6 +94,7 @@ impl Gpu {
                 name,
                 vdev: device.cast()?,
                 vctx: ctx.cast()?,
+                ctx,
                 device,
                 factory,
                 dcomp,
