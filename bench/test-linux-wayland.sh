@@ -86,7 +86,8 @@ echo "ok: a broken video is skipped"
 "$BIN/litbg" setwp --file "$WORK/blue.mp4" >/dev/null; sleep 1; "$BIN/litbg" setup save Blue >/dev/null
 "$BIN/litbg" setwp --file "$WORK/red.mp4" >/dev/null
 "$BIN/litbg" rule add litbg-rule-test --setup Blue >/dev/null
-cp "$(command -v sleep)" "$WORK/litbg-rule-test"; "$WORK/litbg-rule-test" 4 & sleep 3.5
+# A copy of bash: `sleep` can be part of one big program that only works under its own name.
+cp "$(command -v bash)" "$WORK/litbg-rule-test"; "$WORK/litbg-rule-test" -c 'sleep 4; true' & sleep 3.5
 [ "$(colour)" = blue ] || { echo "FAIL: the app rule did not load its setup, got $(colour)"; exit 1; }
 sleep 9
 [ "$(colour)" = red ] || { echo "FAIL: the screen did not go back after the app closed, got $(colour)"; exit 1; }

@@ -162,12 +162,8 @@ fn run() -> Result<()> {
     }
     if args.import_lively {
         match lively::import(&commands::library_dir(&cfg_path)) {
-            Ok((mut cfg, report)) => {
-                if let Some(old) = Config::load(&cfg_path) {
-                    cfg.pause_on_battery = old.pause_on_battery;
-                    cfg.pause_on_maximized = old.pause_on_maximized;
-                    cfg.release_after_secs = old.release_after_secs;
-                }
+            Ok((found, report)) => {
+                let cfg = Config::load(&cfg_path).unwrap_or_default().with_import(found);
                 report.iter().for_each(|l| println!("{l}"));
                 cfg.save(&cfg_path).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
                 println!("saved {} wallpaper(s) to {}", cfg.wallpapers.len(), cfg_path.display());
@@ -255,6 +251,8 @@ fn main_loop(
     let mut problem: Option<String> = None;
     let mut idle_since: Option<Instant> = None;
     let mut idle = false;
+    // A change made by hand while paused goes up right away; then the pause goes on.
+    let mut show_change = false;
     let mut trim_at: Option<Instant> = None;
     let mut loops_seen = 0u64;
     let mut last_check: Option<Instant> = None;
@@ -370,6 +368,7 @@ fn main_loop(
             if wanted != plan {
                 plan = wanted;
                 (engine_plan, web_plan) = split_plan(&plan);
+                show_change = true;
                 if !args.no_trim {
                     trim_at = Some(Instant::now() + Duration::from_secs(2));
                 }
@@ -380,6 +379,10 @@ fn main_loop(
         web.cover(&hidden);
         idle = plan.iter().all(|(d, _)| hidden.contains(d));
         let mut failures = Vec::new();
+        show_change &= !(engine_plan.iter().all(|(d, p)| engine.showing(d, p)) && web_plan.iter().all(|(d, p)| web.showing(d, p)));
+        if idle && show_change && idle_since.is_some() {
+            idle_since = Some(Instant::now()); // the decoders are needed a little longer
+        }
         if idle {
             let since = *idle_since.get_or_insert_with(|| {
                 eprintln!("paused");
@@ -396,12 +399,12 @@ fn main_loop(
             if idle_since.take().is_some() {
                 eprintln!("resumed");
             }
-            if Instant::now() >= build_at {
-                failures.extend(web.apply(&web_plan, &monitors));
-                if let Err(e) = engine.apply(&engine_plan, &monitors) {
-                    eprintln!("could not start playback ({e}): rebuilding");
-                    REBUILD.store(true, Ordering::SeqCst);
-                }
+        }
+        if (!idle || show_change) && Instant::now() >= build_at {
+            failures.extend(web.apply(&web_plan, &monitors));
+            if let Err(e) = engine.apply(&engine_plan, &monitors) {
+                eprintln!("could not start playback ({e}): rebuilding");
+                REBUILD.store(true, Ordering::SeqCst);
             }
         }
 

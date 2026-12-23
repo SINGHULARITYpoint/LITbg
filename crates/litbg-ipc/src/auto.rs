@@ -144,12 +144,12 @@ impl Auto {
             return Err("the schedule must be off, times or system".into());
         }
         let mut slots = Vec::new();
-        for s in std::mem::take(&mut sched.slots) {
+        for s in &sched.slots {
             let m = minute_of(&s.at).ok_or_else(|| format!("{} is not a time of day (use 07:00 to 23:59)", s.at))?;
             if slots.iter().any(|(o, _)| *o == m) {
                 return Err(format!("{} is in the schedule twice", s.at));
             }
-            slots.push((m, s.setup));
+            slots.push((m, s.setup.clone()));
         }
         slots.sort_by_key(|(m, _)| *m);
         sched.slots = slots.into_iter().map(|(m, setup)| Slot { at: format!("{:02}:{:02}", m / 60, m % 60), setup }).collect();

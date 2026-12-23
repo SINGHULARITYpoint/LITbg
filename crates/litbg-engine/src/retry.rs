@@ -6,6 +6,9 @@ use std::time::{Duration, Instant};
 
 const TRIES: u32 = 3;
 const PAUSE: Duration = Duration::from_secs(1);
+/// Failures further apart than this have nothing to do with each other. Until then a start that
+/// works proves nothing: some files open well and then break a moment later.
+const APART: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub struct Retry(HashMap<PathBuf, (u32, Instant)>);
@@ -19,6 +22,9 @@ impl Retry {
     /// Notes a failure. True when that was the last try; after that `path` starts from zero.
     pub fn failed(&mut self, path: &Path, now: Instant) -> bool {
         let (count, next) = self.0.entry(path.to_path_buf()).or_insert((0, now));
+        if now.saturating_duration_since(*next) > APART {
+            *count = 0;
+        }
         *count += 1;
         *next = now + PAUSE;
         let last = *count >= TRIES;
@@ -26,10 +32,6 @@ impl Retry {
             self.0.remove(path);
         }
         last
-    }
-
-    pub fn worked(&mut self, path: &Path) {
-        self.0.remove(path);
     }
 }
 
@@ -50,7 +52,13 @@ mod tests {
         assert!(r.failed(p, after(2000)));
         assert!(r.may(p, after(2000)));
         assert!(!r.failed(p, after(2000)));
-        r.worked(p);
-        assert!(r.may(p, after(2000)));
+    }
+
+    #[test]
+    fn failures_far_apart_are_not_added_up() {
+        let (mut r, p, t) = (Retry::default(), Path::new("a"), Instant::now());
+        for minutes in 0..10 {
+            assert!(!r.failed(p, t + Duration::from_secs(minutes * 120)));
+        }
     }
 }

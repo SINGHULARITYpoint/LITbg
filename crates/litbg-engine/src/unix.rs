@@ -191,8 +191,8 @@ fn run(
         if args.duration.is_some_and(|d| start.elapsed() >= d) {
             break;
         }
-        // Nobody sees a playlist move while playback is paused by hand, so it waits.
-        let hidden: Vec<String> = match USER_PAUSED.load(Ordering::SeqCst) {
+        // Nobody wants a playlist to move on while playback is paused, so it waits.
+        let hidden: Vec<String> = match USER_PAUSED.load(Ordering::SeqCst) || rule_pause {
             true => monitors.iter().map(|m| m.device.clone()).collect(),
             false => Vec::new(),
         };

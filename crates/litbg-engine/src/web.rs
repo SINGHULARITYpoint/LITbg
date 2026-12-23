@@ -205,7 +205,6 @@ impl WebHost {
                 Ok(()) => {
                     if self.kids[i].up && !was_up {
                         let (device, src) = (self.kids[i].monitor.device.clone(), self.kids[i].src.clone());
-                        self.retry.worked(&src);
                         self.kids.retain(|k| k.monitor.device != device || k.src == src);
                         i = 0; // earlier ones may be gone; ticking twice does no harm
                         continue;

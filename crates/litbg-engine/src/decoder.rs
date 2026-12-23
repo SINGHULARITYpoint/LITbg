@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0};
 use windows::Win32::System::Variant::VT_I8;
-use windows::core::{GUID, HSTRING, Result};
+use windows::core::{GUID, HSTRING, Interface, Result};
 
 const VIDEO_STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 
@@ -87,8 +87,12 @@ impl Decoder {
         if self.pending.is_none() {
             self.pending = self.read_next()?;
         }
-        if self.pending.is_none() {
+        let Some((_, sample)) = &self.pending else {
             return Err(windows::core::Error::new(MF_E_INVALID_STREAM_DATA, "the video has no pictures"));
+        };
+        // Only pictures that are already on the graphics card can be shown.
+        if unsafe { sample.GetBufferByIndex(0) }.and_then(|b| b.cast::<IMFDXGIBuffer>()).is_err() {
+            return Err(windows::core::Error::new(MF_E_UNSUPPORTED_FORMAT, "the graphics card can't decode this kind of video"));
         }
         Ok(())
     }

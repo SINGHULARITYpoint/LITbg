@@ -68,6 +68,9 @@ pub fn kind_of(p: &Path) -> Option<Kind> {
 
 /// A picture that never moves and that the engine can draw itself, without the web helper.
 pub fn is_still(p: &Path) -> bool {
+    if is_url(&p.to_string_lossy()) {
+        return false;
+    }
     match ext(p).as_str() {
         "jpg" | "jpeg" | "bmp" => true,
         "png" => !is_animated_png(p),
@@ -117,6 +120,12 @@ pub fn label(k: Kind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_on_the_web_is_not_a_picture_file() {
+        assert!(!is_still(Path::new("https://example.com/webcam.jpg")));
+        assert!(is_still(Path::new("webcam.jpg")));
+    }
 
     #[test]
     fn kinds_by_extension_and_address() {

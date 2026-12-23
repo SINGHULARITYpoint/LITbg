@@ -201,7 +201,6 @@ impl Engine {
             match result {
                 Ok(source) => {
                     let source = source.open();
-                    self.retry.worked(&o.path);
                     if let Source::Video(d) = &source {
                         let fps = d.fps.0 as f64 / d.fps.1 as f64;
                         eprintln!("decoder: {} {}x{} @ {fps:.2} fps on {}", o.path.display(), d.width, d.height, o.gpu.name);
@@ -209,24 +208,34 @@ impl Engine {
                     let mut g = Group { gpu: o.gpu.clone(), path: o.path, source, surfaces: Vec::new(), was_idle: false, broken: false };
                     for mon in &o.monitors {
                         let s = self.take_surface(mon, &o.gpu)?;
-                        g.add(s)?;
+                        g.surfaces.push(s);
                     }
-                    // The first picture goes up right away, even while paused.
-                    g.show_first()?;
                     self.sweep();
+                    // The first picture goes up right away, even while paused.
+                    if let Err(e) = g.start() {
+                        g.gpu.check()?;
+                        // The surfaces go on showing the old picture until something replaces it.
+                        g.broken = true;
+                        failed.extend(self.note_failure(&g.path, format!("{}: {}", g.path.display(), e.message())));
+                    }
                     self.groups.push(g);
                 }
                 Err(e) => {
                     o.gpu.check()?;
-                    if self.retry.failed(&o.path, Instant::now()) {
-                        failed.push((o.path, e));
-                    } else {
-                        eprintln!("could not start {e}; trying again");
-                    }
+                    failed.extend(self.note_failure(&o.path, e));
                 }
             }
         }
         Ok(failed)
+    }
+
+    /// Returns the wallpaper if it has failed too often.
+    fn note_failure(&mut self, path: &Path, message: String) -> Option<(PathBuf, String)> {
+        if self.retry.failed(path, Instant::now()) {
+            return Some((path.to_path_buf(), message));
+        }
+        eprintln!("could not play {message}; trying again");
+        None
     }
 
     /// Ends playback on every screen that is not in `devices`.
@@ -254,7 +263,7 @@ impl Engine {
 
     /// True once the screen shows `path`.
     pub fn showing(&self, device: &str, path: &Path) -> bool {
-        self.groups.iter().any(|g| g.path == path && g.surfaces.iter().any(|s| s.monitor.device == device && s.presented > 0))
+        self.groups.iter().any(|g| !g.broken && g.path == path && g.surfaces.iter().any(|s| s.monitor.device == device && s.presented > 0))
     }
 
     /// Device names of monitors currently showing pictures.
@@ -283,6 +292,7 @@ impl Engine {
     /// and everything has to be built again.
     pub fn tick(&mut self, paused: bool) -> Result<Vec<(PathBuf, String)>> {
         let mut failed = self.collect()?;
+        let mut errors = Vec::new();
         for g in &mut self.groups {
             let Source::Video(decoder) = &mut g.source else { continue };
             if paused || g.broken || g.surfaces.iter().all(|s| s.covered) {
@@ -293,24 +303,18 @@ impl Engine {
                 decoder.reset_clock();
                 g.was_idle = false;
             }
-            match decoder.poll() {
-                Ok(None) => {}
-                Ok(Some(sample)) => {
-                    for s in g.surfaces.iter_mut().filter(|s| !s.covered) {
-                        s.present(&g.gpu, &sample)?;
-                    }
-                }
-                Err(e) => {
-                    g.gpu.check()?;
-                    g.broken = true;
-                    let e = format!("{}: {}", g.path.display(), e.message());
-                    if self.retry.failed(&g.path, Instant::now()) {
-                        failed.push((g.path.clone(), e));
-                    } else {
-                        eprintln!("playback error: {e}; starting it again");
-                    }
-                }
+            let shown = decoder.poll().and_then(|sample| match sample {
+                Some(sample) => g.surfaces.iter_mut().filter(|s| !s.covered).try_for_each(|s| s.present(&g.gpu, &sample)),
+                None => Ok(()),
+            });
+            if let Err(e) = shown {
+                g.gpu.check()?;
+                g.broken = true;
+                errors.push((g.path.clone(), format!("{}: {}", g.path.display(), e.message())));
             }
+        }
+        for (path, message) in errors {
+            failed.extend(self.note_failure(&path, message));
         }
         Ok(failed)
     }
@@ -331,7 +335,8 @@ impl Group {
         Ok(())
     }
 
-    fn show_first(&mut self) -> Result<()> {
+    /// Readies the surfaces for this wallpaper and puts its first picture on them.
+    fn start(&mut self) -> Result<()> {
         match &mut self.source {
             Source::Still(picture) => {
                 for s in &mut self.surfaces {
@@ -339,6 +344,9 @@ impl Group {
                 }
             }
             Source::Video(d) => {
+                for s in &mut self.surfaces {
+                    s.configure(&self.gpu, d.width, d.height, d.fps)?;
+                }
                 if let Some(sample) = d.poll()? {
                     for s in &mut self.surfaces {
                         s.present(&self.gpu, &sample)?;

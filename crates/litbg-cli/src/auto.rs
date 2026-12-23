@@ -30,10 +30,18 @@ fn seconds(text: &str) -> Result<u64, String> {
     n.and_then(|n| n.checked_mul(unit)).ok_or_else(|| format!("{text} is not a time: write 30s, 10m or 2h"))
 }
 
-/// The names in `args` before the first `--flag`.
-fn words(args: &[String]) -> &[String] {
-    let n = args.iter().position(|a| a.starts_with("--")).unwrap_or(args.len());
-    &args[..n]
+/// `args` without the `--flags` and their values. `--shuffle` can stand alone.
+fn words(args: &[String]) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut args = args.iter().peekable();
+    while let Some(a) = args.next() {
+        if !a.starts_with("--") {
+            words.push(a.clone());
+        } else if a != "--shuffle" || args.peek().is_some_and(|v| *v == "on" || *v == "off") {
+            args.next();
+        }
+    }
+    words
 }
 
 /// Wallpapers as the engine wants them: full paths, and web addresses as they are. A folder that
@@ -130,7 +138,8 @@ fn playlist(args: &[String], mut auto: Auto) -> Result<Todo, String> {
             set(auto)
         }
         (Some("play"), Some(name)) => Ok(Todo::Send(Request::UsePlaylist { monitor, name: Some(name.clone()) })),
-        (Some("stop"), _) => Ok(Todo::Send(Request::UsePlaylist { monitor, name: None })),
+        (Some("stop"), Some(_)) => Err("litbg playlist stop takes no name: it stops what plays on all screens, or on one with --monitor".into()),
+        (Some("stop"), None) => Ok(Todo::Send(Request::UsePlaylist { monitor, name: None })),
         (Some("delete"), Some(name)) => {
             let n = auto.playlists.len();
             auto.playlists.retain(|p| p.name != *name);
@@ -369,5 +378,13 @@ mod tests {
     #[test]
     fn other_commands_are_not_ours() {
         assert!(command("status", &[], Auto::default()).is_none());
+    }
+
+    #[test]
+    fn nothing_typed_is_silently_ignored() {
+        let args = |t: &str| t.split(' ').map(String::from).collect::<Vec<_>>();
+        assert_eq!(words(&args("new N a.mp4 --every 10m b.mp4 --shuffle c.mp4 --shuffle off d.mp4")), ["new", "N", "a.mp4", "b.mp4", "c.mp4", "d.mp4"]);
+        assert!(playlist(&args("stop Evening"), Auto::default()).is_err());
+        assert!(playlist(&args("stop --monitor 2"), Auto::default()).is_ok());
     }
 }

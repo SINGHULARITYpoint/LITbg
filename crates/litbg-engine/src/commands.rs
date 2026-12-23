@@ -75,12 +75,36 @@ fn expand_wildcard(cfg: &mut Config, monitors: &[Monitor]) {
 
 /// Makes `path` the plain wallpaper of some screens.
 fn assign(cfg: &mut Config, monitors: &[Monitor], devices: &[String], path: &Path) {
-    expand_wildcard(cfg, monitors);
+    // A screen's own entry goes before the one for all screens, which stays for the others.
     cfg.wallpapers.retain(|a| !devices.iter().any(|d| d.eq_ignore_ascii_case(&a.monitor)));
     cfg.wallpapers.extend(devices.iter().map(|d| Assignment { monitor: d.clone(), path: path.to_path_buf() }));
-    // The same on every screen: say so, and screens plugged in later get it too.
+    // The same on every screen: say so, and new screens get it too. Screens that are unplugged
+    // right now keep what they had.
     if monitors.iter().all(|m| cfg.video_for(&m.device) == Some(path)) {
-        cfg.wallpapers = vec![Assignment { monitor: "*".into(), path: path.to_path_buf() }];
+        cfg.wallpapers.retain(|a| a.monitor != "*" && !connected(monitors, &a.monitor));
+        cfg.wallpapers.push(Assignment { monitor: "*".into(), path: path.to_path_buf() });
+    }
+}
+
+fn connected(monitors: &[Monitor], device: &str) -> bool {
+    monitors.iter().any(|m| m.device.eq_ignore_ascii_case(device))
+}
+
+/// Starts a playlist on some screens, over a schedule or an app rule too. On all of them it runs
+/// as one, so the screens stay together.
+fn start_playlist(ctx: &mut Ctx, devices: &[String], playlist: &str) {
+    let start = |monitor: &str| PlaylistUse { monitor: monitor.into(), playlist: playlist.into() };
+    let playing = &mut ctx.cfg.auto.playing;
+    if devices.len() == ctx.monitors.len() {
+        playing.retain(|u| u.monitor != "*" && !connected(ctx.monitors, &u.monitor));
+        playing.push(start("*"));
+        ctx.director.pick_playlist(devices, "*", playlist);
+    } else {
+        playing.retain(|u| !devices.iter().any(|d| d.eq_ignore_ascii_case(&u.monitor)));
+        for d in devices {
+            playing.push(start(d));
+            ctx.director.pick_playlist(std::slice::from_ref(d), d, playlist);
+        }
     }
 }
 
@@ -309,15 +333,13 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, Change) {
             {
                 return (Response::err(format!("there is no playlist called {n}")), Change::Nothing);
             }
-            stop_playlists(ctx.cfg, ctx.monitors, &devices);
-            if let Some(playlist) = name {
-                if devices.len() == ctx.monitors.len() {
-                    ctx.cfg.auto.playing = vec![PlaylistUse { monitor: "*".into(), playlist }];
-                } else {
-                    ctx.cfg.auto.playing.extend(devices.iter().map(|d| PlaylistUse { monitor: d.clone(), playlist: playlist.clone() }));
+            match name {
+                Some(playlist) => start_playlist(ctx, &devices, &playlist),
+                None => {
+                    stop_playlists(ctx.cfg, ctx.monitors, &devices);
+                    ctx.director.release(&devices);
                 }
             }
-            ctx.director.release(&devices);
             replan(ctx)
         }
         Request::SaveSetup { name } => {
@@ -342,20 +364,22 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, Change) {
             let devices: Vec<String> =
                 ctx.monitors.iter().map(|m| m.device.clone()).filter(|d| setup.show_for(d).is_some()).collect();
             stop_playlists(ctx.cfg, ctx.monitors, &devices);
+            ctx.director.release(&devices);
+            if let ([Show { playlist: Some(l), .. }], true) = (&setup.shows[..], devices.len() == ctx.monitors.len()) {
+                start_playlist(ctx, &devices, l);
+                return replan(ctx);
+            }
             for d in &devices {
+                let one = std::slice::from_ref(d);
                 match setup.show_for(d) {
-                    Some(Show { path: Some(path), .. }) => assign(ctx.cfg, ctx.monitors, std::slice::from_ref(d), path),
-                    Some(Show { playlist: Some(l), .. }) => ctx.cfg.auto.playing.push(PlaylistUse { monitor: d.clone(), playlist: l.clone() }),
+                    Some(Show { path: Some(path), .. }) => {
+                        assign(ctx.cfg, ctx.monitors, one, path);
+                        ctx.director.pick(one, path);
+                    }
+                    Some(Show { playlist: Some(l), .. }) => start_playlist(ctx, one, l),
                     _ => {}
                 }
             }
-            // The same playlist everywhere runs as one, so the screens stay together.
-            let playing = &mut ctx.cfg.auto.playing;
-            if playing.len() == ctx.monitors.len() && setup.shows.iter().any(|s| s.monitor == "*" && s.playlist.is_some()) && playing.iter().all(|u| u.playlist == playing[0].playlist) {
-                playing.truncate(1);
-                playing[0].monitor = "*".into();
-            }
-            ctx.director.release(&devices);
             replan(ctx)
         }
         Request::SetAuto { mut auto } => {
@@ -585,5 +609,65 @@ mod tests {
         assert_eq!(s.monitors[0].why, "playlist list");
         assert_eq!(s.auto, d.cfg.auto);
         assert_eq!(s.notes, ["a note"]);
+    }
+
+    #[test]
+    fn a_change_while_undocked_keeps_the_other_screens_wallpaper() {
+        let mut d = Desk::new("undock").with_list();
+        d.set("A", "v1");
+        d.set("B", "v2");
+        let b = d.monitors.pop().unwrap();
+        d.set("A", "v3");
+        d.ok(Request::Next { monitor: "*".into() });
+        d.play("*", Some("list"));
+        d.play("*", None);
+        d.monitors.push(b);
+        assert_eq!(d.see(), "v1 v2");
+    }
+
+    #[test]
+    fn a_change_while_undocked_keeps_the_other_screens_playlist() {
+        let mut d = Desk::new("undock-list").with_list();
+        let other = Playlist { name: "other".into(), items: vec![d.file("v1")], every_secs: 3600, shuffle: false };
+        d.cfg.auto.playlists.push(other);
+        d.play("B", Some("other"));
+        let b = d.monitors.pop().unwrap();
+        d.play("*", Some("list"));
+        d.monitors.push(b);
+        assert_eq!(d.see(), "v2 v1");
+    }
+
+    #[test]
+    fn stopping_a_playlist_on_one_screen_leaves_a_pick_on_the_other() {
+        let mut d = Desk::new("stop-one").with_list();
+        d.set("*", "v3");
+        d.play("*", Some("list"));
+        d.see();
+        d.set("B", "v1");
+        assert_eq!(d.see(), "v2 v1");
+        d.play("A", None);
+        assert_eq!(d.see(), "v3 v1");
+    }
+
+    #[test]
+    fn setups_and_playlists_started_by_hand_go_over_the_schedule() {
+        let mut d = Desk::new("over").with_list();
+        let one = |name: &str, path: Option<PathBuf>, playlist: Option<&str>| Setup {
+            name: name.into(),
+            shows: vec![Show { monitor: "*".into(), path, playlist: playlist.map(Into::into) }],
+        };
+        d.cfg.auto.setups = vec![one("day", Some(d.file("v1")), None), one("two", Some(d.file("v2")), None), one("list", None, Some("list"))];
+        d.cfg.auto.schedule = Schedule { mode: "times".into(), slots: vec![Slot { at: "00:00".into(), setup: "day".into() }], ..Default::default() };
+        assert_eq!(d.see(), "v1 v1");
+        d.ok(Request::LoadSetup { name: "two".into() });
+        assert_eq!(d.see(), "v2 v2");
+        d.ok(Request::LoadSetup { name: "list".into() });
+        d.ok(Request::Next { monitor: "*".into() });
+        assert_eq!(d.see(), "v3 v3");
+        d.set("*", "v1");
+        d.play("*", Some("list"));
+        assert_eq!(d.see(), "v3 v3");
+        d.play("*", None);
+        assert_eq!(d.see(), "v1 v1");
     }
 }

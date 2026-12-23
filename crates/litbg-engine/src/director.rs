@@ -111,7 +111,7 @@ impl Run {
 
     /// Moves to the next or previous item that can be shown. Stays put if there is no other.
     fn step(&mut self, forward: bool, usable: &dyn Fn(&Path) -> bool, now: Duration, rng: &mut Rng) {
-        self.changed_at = now;
+        (self.changed_at, self.last_used) = (now, now);
         let n = self.items.len();
         let mut pos = self.pos;
         // Twice around: a new shuffled round can start with items that can't be shown.
@@ -171,11 +171,28 @@ impl Rng {
     }
 }
 
+/// A wallpaper or a playlist that the user chose by hand.
 struct Pick {
-    path: PathBuf,
+    content: Content,
     /// What was in charge when the pick was made; `None` until the next tick. A pick ends when
     /// something else takes charge.
     over: Option<Top>,
+}
+
+impl Pick {
+    /// Whether the pick goes on, now that `top` is in charge.
+    fn goes_on(&mut self, top: Option<&Top>) -> bool {
+        let Some(top) = top else { return false };
+        // By now the pick is also what the screen shows without schedules and rules.
+        let is_plain = matches!((&self.content, top), (Content::Playlist(_), (Layer::Plain, _)) | (_, (Layer::Plain, Content::Path(_))));
+        let same = match &self.over {
+            None => true,
+            Some((Layer::Plain, _)) => top.0 == Layer::Plain,
+            Some(over) => over == top,
+        };
+        self.over = Some(top.clone());
+        same && !is_plain
+    }
 }
 
 struct Shown {
@@ -236,7 +253,7 @@ impl Director {
         }
     }
 
-    /// The first rule whose app is running, or was a moment ago.
+    /// The first rule whose app is running, or was a moment ago. Rules whose setup was deleted don't count.
     fn rule<'a>(&mut self, cfg: &'a Config, input: &Input) -> Option<&'a litbg_ipc::Rule> {
         for r in &cfg.auto.rules {
             let key = app_key(&r.app);
@@ -245,7 +262,8 @@ impl Director {
             }
         }
         self.app_seen.retain(|_, seen| input.now.saturating_sub(*seen) <= APP_GRACE);
-        cfg.auto.rules.iter().find(|r| self.app_seen.contains_key(&app_key(&r.app)))
+        let works = |r: &litbg_ipc::Rule| r.pause || r.setup.as_ref().is_some_and(|s| cfg.auto.setup(s).is_some());
+        cfg.auto.rules.iter().find(|r| works(r) && self.app_seen.contains_key(&app_key(&r.app)))
     }
 
     /// Makes sure a playlist is on an item that can be shown. False if it has none.
@@ -253,17 +271,19 @@ impl Director {
         let Some(list) = cfg.auto.playlist(&key.playlist) else { return false };
         let usable = |p: &Path| (input.usable)(p) && !self.failed.contains(p);
         if !self.runs.contains_key(key) {
-            // The same playlist may have been running for other screens: go on from there.
-            let same = self.runs.iter().filter(|(k, _)| k.playlist == key.playlist).map(|(_, r)| r).max_by_key(|r| r.last_used);
+            // The same playlist may have been running for other screens, or under another name: go
+            // on from there.
+            let renamed = |k: &RunKey, r: &Run| r.items == list.items && cfg.auto.playlist(&k.playlist).is_none();
+            let same = self.runs.iter().filter(|(k, r)| k.playlist == key.playlist || renamed(k, r)).map(|(_, r)| r).max_by_key(|r| r.last_used);
             let run = same.cloned().unwrap_or_else(|| Run { last_used: input.now, ..Default::default() });
             self.runs.insert(key.clone(), run);
         }
         let Some(run) = self.runs.get_mut(key) else { return false };
         run.sync(list, &mut self.rng);
-        let broken = run.current.as_ref().is_some_and(|c| self.failed.contains(c));
-        if broken || run.current.is_none() {
+        let good = |run: &Run| run.current.as_ref().is_some_and(|c| usable(c));
+        if !good(run) {
             run.step(true, &usable, input.now, &mut self.rng);
-            if run.current.as_ref().is_some_and(|c| self.failed.contains(c)) {
+            if !good(run) {
                 run.current = None;
             }
         }
@@ -309,30 +329,29 @@ impl Director {
             }
         }
 
-        let tops = &self.tops;
-        self.picks.retain(|device, pick| {
-            let top = tops.get(device);
-            match &pick.over {
-                None => {
-                    pick.over = top.cloned();
-                    // Over a plain wallpaper the pick *is* the plain wallpaper by now.
-                    !matches!(top, None | Some((Layer::Plain, Content::Path(_))))
-                }
-                Some(over) => top == Some(over),
-            }
+        // The pick of a screen that is gone for the moment waits for it.
+        let there = |device: &String| input.monitors.iter().any(|m| m.device == *device);
+        let mut picks = std::mem::take(&mut self.picks);
+        picks.retain(|device, pick| {
+            !there(device)
+                || (pick.goes_on(self.tops.get(device))
+                    && match &pick.content {
+                        Content::Playlist(key) => self.ready(key, cfg, input),
+                        Content::Path(_) => true,
+                    })
         });
+        self.picks = picks;
 
         // Run the timers of the playlists that are on a screen.
         let mut on: HashMap<&RunKey, bool> = HashMap::new();
-        for (device, (_, content)) in &self.tops {
-            if let Content::Playlist(key) = content
-                && !self.picks.contains_key(device)
-            {
-                *on.entry(key).or_default() |= !input.hidden.contains(device);
+        for m in input.monitors {
+            if let Some((_, Content::Playlist(key))) = self.in_charge(&m.device) {
+                *on.entry(key).or_default() |= !input.hidden.contains(&m.device);
             }
         }
+        let on: Vec<(RunKey, bool)> = on.into_iter().map(|(k, v)| (k.clone(), v)).collect();
         for (key, visible) in on {
-            let (Some(run), Some(list)) = (self.runs.get_mut(key), cfg.auto.playlist(&key.playlist)) else { continue };
+            let (Some(run), Some(list)) = (self.runs.get_mut(&key), cfg.auto.playlist(&key.playlist)) else { continue };
             let gap = input.now.saturating_sub(run.last_used);
             if gap > GAP {
                 run.changed_at += gap;
@@ -351,16 +370,11 @@ impl Director {
                 shown.insert(m.device.clone(), s);
                 continue;
             }
-            let now = match (self.picks.get(&m.device), self.tops.get(&m.device)) {
-                (Some(p), _) => Shown { path: p.path.clone(), why: "picked by you".into() },
-                (None, Some(top)) => {
-                    let Some(path) = self.path_of(&top.1) else { continue };
-                    Shown { path, why: describe(top) }
-                }
-                (None, None) => continue,
-            };
-            shown.insert(m.device.clone(), now);
+            let Some((why, content)) = self.in_charge(&m.device) else { continue };
+            let Some(path) = self.path_of(content) else { continue };
+            shown.insert(m.device.clone(), Shown { path, why: describe(why, content) });
         }
+        self.runs.retain(|k, _| cfg.auto.playlist(&k.playlist).is_some());
         self.shown = shown;
         self.fresh = false;
 
@@ -377,6 +391,20 @@ impl Director {
         plan
     }
 
+    /// What a screen gets, and why in words: the user's pick, or else its most important layer.
+    fn in_charge(&self, device: &str) -> Option<(String, &Content)> {
+        if let Some(p) = self.picks.get(device) {
+            return Some(("picked by you".into(), &p.content));
+        }
+        let (layer, content) = self.tops.get(device)?;
+        let why = match layer {
+            Layer::Rule(app) => format!("while {app} runs"),
+            Layer::Schedule(why) => why.clone(),
+            Layer::Plain => String::new(),
+        };
+        Some((why, content))
+    }
+
     fn path_of(&self, content: &Content) -> Option<PathBuf> {
         match content {
             Content::Path(p) => Some(p.clone()),
@@ -391,8 +419,16 @@ impl Director {
         let mut stepped: Vec<RunKey> = Vec::new();
         let mut picks = Vec::new();
         for device in devices {
-            if let Some((_, Content::Playlist(key))) = self.tops.get(device).cloned() {
-                self.picks.remove(device);
+            let picked = self.picks.get(device).map(|p| p.content.clone());
+            let playlist = match (picked, self.tops.get(device)) {
+                (Some(Content::Playlist(key)), _) => Some(key),
+                (_, Some((_, Content::Playlist(key)))) => {
+                    self.picks.remove(device);
+                    Some(key.clone())
+                }
+                _ => None,
+            };
+            if let Some(key) = playlist {
                 if !stepped.contains(&key) && let Some(run) = self.runs.get_mut(&key) {
                     let failed = &self.failed;
                     run.step(forward, &|p| (input.usable)(p) && !failed.contains(p), input.now, &mut self.rng);
@@ -427,12 +463,22 @@ impl Director {
     pub fn pick(&mut self, devices: &[String], path: &Path) {
         self.failed.remove(path);
         for d in devices {
-            self.picks.insert(d.clone(), Pick { path: path.to_path_buf(), over: None });
+            self.picks.insert(d.clone(), Pick { content: Content::Path(path.to_path_buf()), over: None });
         }
         self.fresh = true;
     }
 
-    /// Ends the picks on some screens, for example because a playlist was started there.
+    /// The user started a playlist, on one screen or on all (`monitor` = `*`). The caller also
+    /// saves that.
+    pub fn pick_playlist(&mut self, devices: &[String], monitor: &str, playlist: &str) {
+        let key = RunKey { monitor: monitor.into(), playlist: playlist.into() };
+        for d in devices {
+            self.picks.insert(d.clone(), Pick { content: Content::Playlist(key.clone()), over: None });
+        }
+        self.fresh = true;
+    }
+
+    /// Ends the picks on some screens, for example because the wallpaper was removed there.
     pub fn release(&mut self, devices: &[String]) {
         self.picks.retain(|d, _| !devices.contains(d));
         self.fresh = true;
@@ -441,7 +487,7 @@ impl Director {
     /// The wallpaper can't be played: leave it out from now on.
     pub fn failed(&mut self, path: &Path) {
         self.failed.insert(path.to_path_buf());
-        self.picks.retain(|_, p| p.path != path);
+        self.picks.retain(|_, p| !matches!(&p.content, Content::Path(c) if c == path));
         self.fresh = true;
     }
 
@@ -460,11 +506,9 @@ impl Director {
     /// What is on the screens now, as the content of a setup.
     pub fn snapshot(&self, monitors: &[MonitorInfo]) -> Vec<Show> {
         let show = |m: &MonitorInfo| {
-            let (path, playlist) = match (self.picks.get(&m.device), self.tops.get(&m.device)) {
-                (Some(p), _) => (Some(p.path.clone()), None),
-                (None, Some((_, Content::Path(p)))) => (Some(p.clone()), None),
-                (None, Some((_, Content::Playlist(key)))) => (None, Some(key.playlist.clone())),
-                (None, None) => return None,
+            let (path, playlist) = match self.in_charge(&m.device)?.1 {
+                Content::Path(p) => (Some(p.clone()), None),
+                Content::Playlist(key) => (None, Some(key.playlist.clone())),
             };
             Some(Show { monitor: m.device.clone(), path, playlist })
         };
@@ -478,12 +522,7 @@ impl Director {
     }
 }
 
-fn describe((layer, content): &Top) -> String {
-    let mut words = match layer {
-        Layer::Rule(app) => format!("while {app} runs"),
-        Layer::Schedule(why) => why.clone(),
-        Layer::Plain => String::new(),
-    };
+fn describe(mut words: String, content: &Content) -> String {
     if let Content::Playlist(key) = content {
         if !words.is_empty() {
             words.push_str(", ");
@@ -967,5 +1006,73 @@ mod tests {
         w.hidden = vec!["B".into()];
         w.monitors.push(b);
         assert_eq!(w.see(), "new new");
+    }
+
+    #[test]
+    fn next_after_a_long_pick_keeps_the_normal_timer() {
+        let mut w = World::new(&["A"]).list("*", "a b c", false);
+        w.see();
+        w.pick("picked");
+        assert_eq!(w.wait(3600), "picked");
+        w.step(&["A"], true, &[]);
+        assert_eq!(w.wait(59), "b");
+        assert_eq!(w.wait(2), "c");
+    }
+
+    #[test]
+    fn a_pick_survives_its_screen_going_away_for_a_moment() {
+        let mut w = World::new(&["A", "B"]).list("*", "a b c", false);
+        w.see();
+        w.pick("picked");
+        w.see();
+        let b = w.monitors.pop().unwrap();
+        w.wait(5);
+        w.monitors.push(b);
+        assert_eq!(w.see(), "picked picked");
+    }
+
+    #[test]
+    fn files_deleted_while_the_playlist_runs() {
+        let mut w = World::new(&["A"]).plain("plain").list("*", "a b", false);
+        assert_eq!(w.see(), "a");
+        w.missing = vec!["a"];
+        assert_eq!(w.see(), "b");
+        w.missing = vec!["a", "b"];
+        assert_eq!(w.see(), "plain");
+        w.missing.clear();
+        assert_eq!(w.see(), "b");
+    }
+
+    #[test]
+    fn a_rule_with_a_deleted_setup_does_not_block_the_next_rule() {
+        let mut w = World::new(&["A"]).plain("plain").setup("2", "two").rule("x", "gone").rule("y", "2");
+        w.apps = vec!["x".into(), "y".into()];
+        assert_eq!(w.see(), "two");
+    }
+
+    #[test]
+    fn a_playlist_started_by_hand_goes_over_the_schedule() {
+        let mut w = World::new(&["A"]).setup("day", "sun").setup("night", "moon").times(&[("07:00", "day"), ("19:00", "night")]).list("*", "a b c", false);
+        assert_eq!(w.see(), "sun");
+        w.d.pick_playlist(&["A".into()], "*", "list0");
+        assert_eq!(w.see(), "a");
+        assert_eq!(w.d.why("A"), "picked by you, playlist list0");
+        assert_eq!(w.wait(60), "b");
+        w.step(&["A"], true, &["l1"]);
+        assert_eq!(w.see(), "c");
+        assert_eq!(w.d.snapshot(&w.monitors)[0].playlist.as_deref(), Some("list0"));
+        w.minute = 19 * 60;
+        assert_eq!(w.see(), "moon");
+    }
+
+    #[test]
+    fn renaming_a_running_playlist_keeps_its_place() {
+        let mut w = World::new(&["A"]).list("*", "a b c", false);
+        w.see();
+        assert_eq!(w.wait(90), "b");
+        w.cfg.auto.playlists[0].name = "new name".into();
+        w.cfg.auto.playing[0].playlist = "new name".into();
+        assert_eq!(w.see(), "b");
+        assert_eq!(w.wait(30), "c");
     }
 }

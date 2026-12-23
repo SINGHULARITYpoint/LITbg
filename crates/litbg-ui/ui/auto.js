@@ -29,26 +29,41 @@ function el(tag, props = {}, ...children) {
 const byPath = (path) => libraryItems.find((i) => i.path === path);
 const nameOf = (path) => byPath(path)?.name ?? fileName(path);
 
-/** Changes the settings: `change` edits a copy of what the engine has now. */
-async function edit(change, okText) {
-  try {
-    const now = await invoke("status");
-    const auto = structuredClone(now.auto);
+let turn = Promise.resolve();
+let waiting = 0;
+
+/** Runs jobs one after another, so that quick clicks never overwrite each other's changes. */
+function inTurn(job) {
+  waiting++;
+  turn = turn.then(job).catch((e) => toast(String(e), true)).then(async () => {
+    if (--waiting) return;
+    drawn = "";
+    await refreshStatus();
+  });
+  return turn;
+}
+
+/** Changes the settings: `change` edits a copy of what the engine has now, or returns false. */
+function edit(change, okText) {
+  return inTurn(async () => {
+    const auto = structuredClone((await invoke("status")).auto);
     if (change(auto) === false) return;
     await invoke("set_auto", { auto });
     if (okText) toast(okText);
-  } catch (e) {
-    toast(String(e), true);
-  }
-  drawn = "";
-  await refreshStatus();
+  });
 }
 
 /** Runs a command, then shows what became of it. */
 async function act(cmd, args, okText) {
-  await run(cmd, args, okText).catch(() => {});
-  drawn = "";
+  await inTurn(() => run(cmd, typeof args === "function" ? args() : args, okText).catch(() => {}));
   setTimeout(refreshStatus, 300);
+}
+
+/** Removes the entry `matches` finds, looking at position `i` first. A second click finds nothing. */
+function removeAt(list, i, matches) {
+  const at = list[i] && matches(list[i]) ? i : list.findIndex(matches);
+  if (at < 0) return false;
+  list.splice(at, 1);
 }
 
 function picker(options, value, onchange, label) {
@@ -72,6 +87,9 @@ function sortable(list, move) {
       const to = from + step;
       if (!step || to < 0 || to >= items().length) return;
       ev.preventDefault();
+      // Move the neighbour, so that the grip keeps the focus for the next key press.
+      if (step > 0) item.before(items()[to]);
+      else item.after(items()[to]);
       refocus = { list: list.id, index: to };
       move(from, to);
     };
@@ -120,7 +138,7 @@ let refocus = null; // the grip to focus after redrawing, when it was moved with
 let drawn = ""; // what the pages were drawn from, to leave them alone while nothing changed
 
 function renderAuto() {
-  if (!status || dragging) return;
+  if (!status || dragging || waiting) return; // what is on the page is ahead of the engine then
   const from = JSON.stringify([status.auto, status.notes, status.monitors.map((m) => m.device), libraryItems.map((i) => i.path)]);
   if (from === drawn) return;
   const focus = document.activeElement;
@@ -149,7 +167,12 @@ function renderPlaylists(auto) {
   });
 }
 
-const find = (auto, name) => auto.playlists.find((p) => p.name === name);
+const renamed = new Map(); // old name to new name, for clicks on a card drawn before the rename
+
+function find(auto, name) {
+  const p = auto.playlists.find((x) => x.name === name);
+  return p || !renamed.has(name) ? p : find(auto, renamed.get(name));
+}
 
 function playlistCard(p, index, auto) {
   const unit = [3600, 60, 1].find((u) => p.every_secs % u === 0);
@@ -167,7 +190,10 @@ function playlistCard(p, index, auto) {
     name.blur();
     edit((a) => {
       if (!to || (to !== p.name && find(a, to))) throw to ? `There is already a playlist called ${to}` : "A playlist needs a name";
+      if (to === p.name) return false;
       find(a, p.name).name = to;
+      renamed.delete(to);
+      renamed.set(p.name, to);
       // Everything that points at it moves along.
       for (const u of a.playing) if (u.playlist === p.name) u.playlist = to;
       for (const s of a.setups) for (const w of s.shows) if (w.playlist === p.name) w.playlist = to;
@@ -178,19 +204,17 @@ function playlistCard(p, index, auto) {
   const screens = [["*", "All screens"], ...status.monitors.map((m) => [m.device, `Screen ${m.index}`])];
   const where = screens.filter(([d]) => on.includes(d)).map(([, n]) => n);
   const target = picker(status.monitors.length > 1 ? screens : screens.slice(0, 1), on[0] ?? "*", () => {}, "Where to play it");
-  const play = el("button", { className: "primary", textContent: "Play", disabled: !p.items.length, onclick: () => act("use_playlist", { monitor: target.value, name: p.name }, `Playing ${p.name}`) });
-  const stop = el("button", { textContent: "Stop", hidden: !on.length, onclick: async () => {
+  const play = el("button", { className: "primary", textContent: "Play", disabled: !p.items.length, onclick: () => act("use_playlist", () => ({ monitor: target.value, name: renamed.get(p.name) ?? p.name }), `Playing ${p.name}`) });
+  const stop = el("button", { textContent: "Stop", hidden: !on.length, onclick: () => inTurn(async () => {
     for (const monitor of on) await run("use_playlist", { monitor, name: null }).catch(() => {});
-    drawn = "";
-    refreshStatus();
-  } });
+  }) });
 
   const items = el("div", { id: `items-${index}`, className: "strip" }, ...p.items.map((path, i) => {
     const thumb = byPath(path)?.thumb;
     const art = el("button", { className: "grip thumb", "aria-label": `${nameOf(path)}, ${i + 1} of ${p.items.length}: drag, or use the arrow keys, to move it`, title: path });
     if (thumb) art.append(el("img", { src: thumb, alt: "", draggable: false }));
     return el("div", { className: "tile" }, art, el("span", { className: "tile-name", textContent: nameOf(path) }),
-      el("button", { className: "tile-remove", textContent: "×", "aria-label": `Remove ${nameOf(path)} from the playlist`, onclick: () => edit((a) => { find(a, p.name).items.splice(i, 1); }) }));
+      el("button", { className: "tile-remove", textContent: "×", "aria-label": `Remove ${nameOf(path)} from the playlist`, onclick: () => edit((a) => removeAt(find(a, p.name).items, i, (x) => x === path)) }));
   }));
 
   return el("article", { className: "panel live" },
@@ -202,7 +226,7 @@ function playlistCard(p, index, auto) {
       el("button", { textContent: "Add wallpapers", onclick: () => openPicker(p.name) }),
       el("span", { className: "field" }, "Change every", amount, picker(UNITS, String(unit), (u) => setEvery(amount.value, u), "Unit")),
       el("label", { className: "field" }, "Shuffle", el("input", { type: "checkbox", role: "switch", checked: p.shuffle, onchange: (e) => { const on = e.target.checked; edit((a) => { find(a, p.name).shuffle = on; }); } })),
-      el("button", { className: "danger push", textContent: "Delete", onclick: () => edit((a) => { a.playlists = a.playlists.filter((x) => x.name !== p.name); }, `Deleted ${p.name}`) })));
+      el("button", { className: "danger push", textContent: "Delete", onclick: () => edit((a) => { a.playlists = a.playlists.filter((x) => x !== find(a, p.name)); }, `Deleted ${p.name}`) })));
 }
 
 function freeName(base, taken) {
@@ -280,6 +304,9 @@ function setupPicker(auto, value, onchange, label, extra = []) {
   return picker(options, value, onchange, label);
 }
 
+/** The time slot that was drawn as `slot`. Its time may just have been changed. */
+const slotNow = (a, slot, i) => a.schedule.slots.find((x) => x.at === slot.at) ?? a.schedule.slots[i];
+
 function renderSchedule(auto) {
   const s = auto.schedule;
   $("schedule-mode").value = s.mode;
@@ -296,10 +323,10 @@ function renderSchedule(auto) {
   } else {
     const rows = s.slots.map((slot, i) => {
       const at = el("input", { type: "time", value: slot.at, "aria-label": "Starts at" });
-      at.onblur = () => { if (at.value && at.value !== slot.at) edit((a) => { a.schedule.slots[i].at = at.value; }); };
+      at.onblur = () => { if (at.value && at.value !== slot.at) edit((a) => { slotNow(a, slot, i).at = at.value; }); };
       at.onkeydown = (ev) => { if (ev.key === "Enter") at.blur(); };
-      return el("div", { className: "row still" }, el("span", { className: "field" }, "From", at, "show", setupPicker(auto, slot.setup, (v) => edit((a) => { a.schedule.slots[i].setup = v; }), `Setup from ${slot.at}`)),
-        el("button", { className: "danger", textContent: "Remove", "aria-label": `Remove ${slot.at}`, onclick: () => edit((a) => { a.schedule.slots.splice(i, 1); }) }));
+      return el("div", { className: "row still" }, el("span", { className: "field" }, "From", at, "show", setupPicker(auto, slot.setup, (v) => edit((a) => { slotNow(a, slot, i).setup = v; }), `Setup from ${slot.at}`)),
+        el("button", { className: "danger", textContent: "Remove", "aria-label": `Remove ${slot.at}`, onclick: () => edit((a) => removeAt(a.schedule.slots, i, (x) => x.at === slot.at)) }));
     });
     rows.push(el("div", { className: "row still" }, el("span", { className: "hint", textContent: "Each one lasts until the next, also past midnight." }),
       el("button", { textContent: "Add a time", onclick: () => edit((a) => {
@@ -318,8 +345,8 @@ const PAUSE = "\u0000pause"; // can't be the name of a setup
 function renderRules(auto) {
   const rows = auto.rules.map((r, i) => el("div", { className: "row still" }, grip(r.app),
     el("span", { className: "row-text grow", textContent: r.app }),
-    setupPicker(auto, r.pause ? PAUSE : r.setup, (v) => edit((a) => { a.rules[i] = v === PAUSE ? { app: r.app, pause: true } : { app: r.app, setup: v, pause: false }; }), `While ${r.app} runs`, [[PAUSE, "Pause the wallpaper"]]),
-    el("button", { className: "danger", textContent: "Remove", "aria-label": `Remove the rule for ${r.app}`, onclick: () => edit((a) => { a.rules.splice(i, 1); }) })));
+    setupPicker(auto, r.pause ? PAUSE : r.setup, (v) => edit((a) => { a.rules[a.rules.findIndex((x) => x.app === r.app)] = v === PAUSE ? { app: r.app, pause: true } : { app: r.app, setup: v, pause: false }; }), `While ${r.app} runs`, [[PAUSE, "Pause the wallpaper"]]),
+    el("button", { className: "danger", textContent: "Remove", "aria-label": `Remove the rule for ${r.app}`, onclick: () => edit((a) => removeAt(a.rules, i, (x) => x.app === r.app)) })));
   if (rows.length) {
     $("rules").replaceChildren(...rows);
     sortable($("rules"), (from, to) => edit((a) => moved(a.rules, from, to)));
