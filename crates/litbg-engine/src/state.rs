@@ -13,6 +13,7 @@ pub static LOCKED: AtomicBool = AtomicBool::new(false);
 pub static DISPLAY_OFF: AtomicBool = AtomicBool::new(false);
 
 /// Set when the translucent taskbar settings changed.
+#[cfg(windows)]
 pub static TASKBAR_DIRTY: AtomicBool = AtomicBool::new(false);
 
 /// Next (+1) and previous (-1) presses from the tray and the hotkeys, waiting for the main loop.

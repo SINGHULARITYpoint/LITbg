@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Draws a test video behind a headless Sway desktop with LITbg and checks, from screenshots,
-# that it plays, pauses, resumes, loops and shuts down cleanly. Needs: sway grim ffmpeg and the
+# that it plays, pauses, resumes, loops, changes wallpapers without a flash and shuts down cleanly. Needs: sway grim ffmpeg and the
 # GStreamer plugins (see .github/workflows/ci.yml). Software decoding only: it proves the
 # layer-shell surface and the playback control, not GPU decoding.
 #
@@ -45,6 +45,52 @@ sleep 6   # longer than the 6 s clip, so it has looped
 grim "$WORK/f.png"; sleep 1; grim "$WORK/g.png"
 differs "$WORK/f.png" "$WORK/g.png" || { echo "FAIL: stopped after the first loop"; exit 1; }
 echo "ok: it loops"
+
+# Changing wallpapers. Two one-colour videos, so any screenshot must be one colour or the other.
+for c in red blue; do
+  ffmpeg -loglevel error -y -f lavfi -i "color=$c:size=1280x720:rate=30" -t 6 -pix_fmt yuv420p -c:v libx264 "$WORK/$c.mp4"
+done
+colour() { # what a small square in the middle of the screen shows: red, blue or something else
+  grim -t ppm -g "600,300 4x4" "$WORK/dot.ppm"
+  read -r r g b < <(tail -c 48 "$WORK/dot.ppm" | od -An -tu1 -N3)
+  if [ "$r" -gt 180 ] && [ "$b" -lt 80 ]; then echo red; elif [ "$b" -gt 180 ] && [ "$r" -lt 80 ]; then echo blue; else echo "rgb($r,$g,$b)"; fi
+}
+"$BIN/litbg" setwp --file "$WORK/red.mp4" >/dev/null; sleep 2
+[ "$(colour)" = red ] || { echo "FAIL: expected red, got $(colour)"; exit 1; }
+"$BIN/litbg" playlist new Two "$WORK/red.mp4" "$WORK/blue.mp4" --every 10s >/dev/null
+"$BIN/litbg" playlist play Two >/dev/null
+"$BIN/litbg" status | grep -q "(playlist Two)"
+for want in blue red blue red blue red; do
+  "$BIN/litbg" next >/dev/null
+  for i in $(seq 1 15); do
+    c=$(colour)
+    case $c in red|blue) ;; *) echo "FAIL: flash of $c while changing to $want"; exit 1 ;; esac
+    sleep 0.05
+  done
+  [ "$c" = "$want" ] || { echo "FAIL: next should show $want, still $c"; cat "$WORK/engine.log"; exit 1; }
+done
+echo "ok: next changes the wallpaper without a flash"
+for i in $(seq 1 9); do "$BIN/litbg" next >/dev/null; done   # faster than a video can start
+sleep 1.5
+[ "$(colour)" = blue ] || { echo "FAIL: nine quick presses should end on blue, got $(colour)"; exit 1; }
+echo "ok: quick presses end on the right wallpaper"
+sleep 10
+[ "$(colour)" = red ] || { echo "FAIL: the playlist did not change by itself"; exit 1; }
+echo "ok: the playlist changes by itself"
+echo "not a video" > "$WORK/broken.mp4"
+"$BIN/litbg" playlist new Bad "$WORK/broken.mp4" "$WORK/blue.mp4" >/dev/null
+"$BIN/litbg" playlist play Bad >/dev/null; sleep 2
+[ "$(colour)" = blue ] || { echo "FAIL: a broken video was not skipped, got $(colour)"; exit 1; }
+echo "ok: a broken video is skipped"
+"$BIN/litbg" playlist stop >/dev/null; sleep 1.5
+"$BIN/litbg" setwp --file "$WORK/blue.mp4" >/dev/null; sleep 1; "$BIN/litbg" setup save Blue >/dev/null
+"$BIN/litbg" setwp --file "$WORK/red.mp4" >/dev/null
+"$BIN/litbg" rule add litbg-rule-test --setup Blue >/dev/null
+cp "$(command -v sleep)" "$WORK/litbg-rule-test"; "$WORK/litbg-rule-test" 4 & sleep 3.5
+[ "$(colour)" = blue ] || { echo "FAIL: the app rule did not load its setup, got $(colour)"; exit 1; }
+sleep 9
+[ "$(colour)" = red ] || { echo "FAIL: the screen did not go back after the app closed, got $(colour)"; exit 1; }
+echo "ok: an app rule loads a setup and lets go again"
 
 "$BIN/litbg" quit >/dev/null
 wait "$ENGINE" || true

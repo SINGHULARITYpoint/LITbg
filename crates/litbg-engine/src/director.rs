@@ -68,7 +68,7 @@ enum Content {
 type Top = (Layer, Content);
 
 /// Where a running playlist is.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Run {
     /// The playlist's items and order as they were when `order` was made.
     items: Vec<PathBuf>,
@@ -197,13 +197,8 @@ pub struct Director {
     fresh: bool,
 }
 
-/// The entry for a screen: its own first, then the one for all screens.
-fn for_screen<'a, T>(all: &'a [T], monitor: impl Fn(&T) -> &str, device: &str) -> Option<&'a T> {
-    all.iter().find(|t| monitor(t).eq_ignore_ascii_case(device)).or_else(|| all.iter().find(|t| monitor(t) == "*"))
-}
-
 fn setup_content(setup: &Setup, device: &str) -> Option<Content> {
-    let show = for_screen(&setup.shows, |s| &s.monitor, device)?;
+    let show = setup.show_for(device)?;
     match (&show.path, &show.playlist) {
         (Some(p), _) => Some(Content::Path(p.clone())),
         (None, Some(l)) => Some(Content::Playlist(RunKey { monitor: show.monitor.clone(), playlist: l.clone() })),
@@ -257,7 +252,13 @@ impl Director {
     fn ready(&mut self, key: &RunKey, cfg: &Config, input: &Input) -> bool {
         let Some(list) = cfg.auto.playlist(&key.playlist) else { return false };
         let usable = |p: &Path| (input.usable)(p) && !self.failed.contains(p);
-        let run = self.runs.entry(key.clone()).or_insert_with(|| Run { last_used: input.now, ..Default::default() });
+        if !self.runs.contains_key(key) {
+            // The same playlist may have been running for other screens: go on from there.
+            let same = self.runs.iter().filter(|(k, _)| k.playlist == key.playlist).map(|(_, r)| r).max_by_key(|r| r.last_used);
+            let run = same.cloned().unwrap_or_else(|| Run { last_used: input.now, ..Default::default() });
+            self.runs.insert(key.clone(), run);
+        }
+        let Some(run) = self.runs.get_mut(key) else { return false };
         run.sync(list, &mut self.rng);
         let broken = run.current.as_ref().is_some_and(|c| self.failed.contains(c));
         if broken || run.current.is_none() {
@@ -282,7 +283,7 @@ impl Director {
         {
             layers.push((Layer::Schedule(why), c));
         }
-        if let Some(u) = for_screen(&cfg.auto.playing, |u| &u.monitor, device) {
+        if let Some(u) = cfg.auto.playing_on(device) {
             let key = RunKey { monitor: u.monitor.clone(), playlist: u.playlist.clone() };
             layers.push((Layer::Plain, Content::Playlist(key)));
         }
@@ -369,6 +370,13 @@ impl Director {
         }
     }
 
+    /// What the screens show, as of the last tick.
+    pub fn plan(&self) -> Vec<(String, PathBuf)> {
+        let mut plan: Vec<_> = self.shown.iter().map(|(d, s)| (d.clone(), s.path.clone())).collect();
+        plan.sort();
+        plan
+    }
+
     fn path_of(&self, content: &Content) -> Option<PathBuf> {
         match content {
             Content::Path(p) => Some(p.clone()),
@@ -430,11 +438,6 @@ impl Director {
         self.fresh = true;
     }
 
-    /// The settings changed: show the result everywhere, hidden screens included.
-    pub fn refresh(&mut self) {
-        self.fresh = true;
-    }
-
     /// The wallpaper can't be played: leave it out from now on.
     pub fn failed(&mut self, path: &Path) {
         self.failed.insert(path.to_path_buf());
@@ -442,7 +445,8 @@ impl Director {
         self.fresh = true;
     }
 
-    /// Gives wallpapers that failed another chance, for example after a display change.
+    /// The settings or the screens changed: wallpapers that failed get another chance, and hidden
+    /// screens show the result too.
     pub fn forgive(&mut self) {
         self.failed.clear();
         self.fresh = true;
@@ -492,7 +496,7 @@ fn describe((layer, content): &Top) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use litbg_ipc::{Auto, PlaylistUse, Rule, Schedule, Slot};
+    use litbg_ipc::{PlaylistUse, Rule, Schedule, Slot};
     use crate::config::Assignment;
 
     /// A little world to put the director in.
@@ -594,7 +598,7 @@ mod tests {
         let mut w = World::new(&["A", "B"]).plain("plain");
         assert_eq!(w.see(), "plain plain");
         w.cfg.wallpapers.clear();
-        w.d.refresh();
+        w.d.forgive();
         assert_eq!(w.see(), "");
     }
 
@@ -681,6 +685,16 @@ mod tests {
         w.step(&["A", "B"], true, &[]);
         w.step(&["A", "B"], false, &[]);
         assert_eq!(w.see(), before);
+    }
+
+    #[test]
+    fn stopping_a_shared_playlist_on_one_screen_does_not_restart_it_on_the_other() {
+        let mut w = World::new(&["A", "B"]).plain("plain").list("*", "a b c", false);
+        w.see();
+        assert_eq!(w.wait(90), "b b");
+        w.cfg.auto.playing[0].monitor = "B".into();
+        assert_eq!(w.see(), "plain b");
+        assert_eq!(w.wait(30), "plain c");
     }
 
     #[test]

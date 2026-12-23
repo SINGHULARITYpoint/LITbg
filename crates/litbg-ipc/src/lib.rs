@@ -38,7 +38,7 @@ pub fn socket_path() -> PathBuf {
     PathBuf::from(format!("/tmp/litbg-{user}.sock"))
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Request {
     Status,

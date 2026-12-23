@@ -49,6 +49,13 @@ pub struct Setup {
     pub shows: Vec<Show>,
 }
 
+impl Setup {
+    /// What a screen shows in this setup: its own entry first, then the one for all screens.
+    pub fn show_for(&self, device: &str) -> Option<&Show> {
+        self.shows.iter().find(|s| s.monitor.eq_ignore_ascii_case(device)).or_else(|| self.shows.iter().find(|s| s.monitor == "*"))
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Slot {
     /// Local time, `HH:MM`. The slot lasts until the next one starts.
@@ -111,6 +118,11 @@ impl Auto {
 
     pub fn setup(&self, name: &str) -> Option<&Setup> {
         self.setups.iter().find(|s| s.name == name)
+    }
+
+    /// The playlist started on a screen: its own first, then the one for all screens.
+    pub fn playing_on(&self, device: &str) -> Option<&PlaylistUse> {
+        self.playing.iter().find(|u| u.monitor.eq_ignore_ascii_case(device)).or_else(|| self.playing.iter().find(|u| u.monitor == "*"))
     }
 
     /// Tidies the settings and refuses what can't work.
