@@ -4,6 +4,8 @@ All notable changes to LITbg. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 ### Added
 - Playlists: wallpapers that change on a timer (10 seconds to 24 hours), in order or shuffled, on one screen or all. `litbg playlist`, or the Playlists page in the app.
 - Next and previous wallpaper: in the tray, in the app, `litbg next` and `litbg prev`, and as hotkeys. Without a playlist they walk through the library.
