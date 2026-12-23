@@ -10,8 +10,12 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+mod auto;
 mod kind;
+mod library;
+pub use auto::*;
 pub use kind::*;
+pub use library::library_items;
 
 /// File name of the engine program next to the CLI and the app.
 pub const ENGINE_EXE: &str = if cfg!(windows) { "litbg-engine.exe" } else { "litbg-engine" };
@@ -58,6 +62,16 @@ pub enum Request {
         maximized: Option<String>,
     },
     ImportLively,
+    /// Next wallpaper: a playlist moves on, anything else walks through the library.
+    Next { monitor: String },
+    Prev { monitor: String },
+    /// Runs a playlist on a screen, or stops the one that is running there (`None`).
+    UsePlaylist { monitor: String, name: Option<String> },
+    /// Saves what is on the screens now under a name (replacing a setup of that name).
+    SaveSetup { name: String },
+    LoadSetup { name: String },
+    /// Replaces all playlists, setups, the schedule, app rules and hotkeys.
+    SetAuto { auto: Auto },
     Reload,
     Quit,
 }
@@ -72,6 +86,9 @@ pub struct MonitorStatus {
     pub path: Option<PathBuf>,
     /// Playing right now (not covered, not paused).
     pub playing: bool,
+    /// Why it shows this ("playlist Evening", "while blender.exe runs"); empty for a plain wallpaper.
+    #[serde(default)]
+    pub why: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
@@ -100,6 +117,11 @@ pub struct Status {
     pub pause_on_maximized: bool,
     pub pause_on_battery: bool,
     pub release_after_secs: u64,
+    #[serde(default)]
+    pub auto: Auto,
+    /// Things the user should know: a hotkey another program owns, a video that won't play.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]

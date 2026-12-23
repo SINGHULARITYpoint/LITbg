@@ -63,6 +63,9 @@ pub struct Config {
     pub release_after_secs: u64,
     #[serde(default)]
     pub taskbar: TaskbarConfig,
+    /// Playlists, setups, schedule, app rules and hotkeys.
+    #[serde(flatten)]
+    pub auto: litbg_ipc::Auto,
 }
 
 fn default_release_after() -> u64 {
@@ -77,6 +80,7 @@ impl Default for Config {
             pause_on_battery: false,
             release_after_secs: default_release_after(),
             taskbar: TaskbarConfig::default(),
+            auto: Default::default(),
         }
     }
 }
@@ -133,5 +137,28 @@ impl Config {
             .find(|a| a.monitor.eq_ignore_ascii_case(device))
             .or_else(|| self.wallpapers.iter().find(|a| a.monitor == "*"))
             .map(|a| a.path.as_path())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_config_from_before_playlists_loads_with_everything_off() {
+        let old = r#"{"wallpapers":[{"monitor":"*","path":"a.mp4"}],"pause_on_battery":true,"release_after_secs":30}"#;
+        let c: Config = serde_json::from_str(old).unwrap();
+        assert_eq!(c.wallpapers.len(), 1);
+        assert!(c.pause_on_battery);
+        assert_eq!(c.auto, litbg_ipc::Auto::default());
+        assert_eq!(c.auto.schedule.mode, "off");
+    }
+
+    #[test]
+    fn playlists_survive_saving() {
+        let list = litbg_ipc::Playlist { name: "Night".into(), items: vec!["a.mp4".into()], every_secs: 60, shuffle: true };
+        let c = Config { auto: litbg_ipc::Auto { playlists: vec![list], ..Default::default() }, ..Default::default() };
+        let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.auto, c.auto);
     }
 }

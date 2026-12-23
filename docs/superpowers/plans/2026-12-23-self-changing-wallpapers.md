@@ -29,7 +29,7 @@
 ## Review Focus
 
 - A playlist whose files were all deleted shows the plain wallpaper, not black. (Task 2)
-- A PC that slept through three playlist changes moves on once, not three times. (Task 2)
+- A PC that slept through three playlist changes moves on at most once, not three times. (Task 2)
 - A schedule or rule that names a deleted setup is ignored instead of clearing the screen. (Task 2)
 - A video that cannot be decoded is skipped in a playlist and does not stop the other screen. (Tasks 2, 4)
 - Pressing Next quickly ten times ends on the tenth wallpaper with one decoder per video left. (Task 4)

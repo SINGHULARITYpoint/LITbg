@@ -120,15 +120,8 @@ fn data_url(p: &Path) -> Option<String> {
 #[tauri::command(async)]
 fn library() -> Vec<LibItem> {
     let dir = library_dir();
-    let entries: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
-    // `name.jpg` next to `name.mp4`, `name/` or `name.url` is that wallpaper's preview, not a wallpaper.
-    let is_preview = |p: &PathBuf| {
-        let jpg = p.extension().map(|e| e.eq_ignore_ascii_case("jpg")).unwrap_or(false);
-        jpg && entries.iter().any(|o| o != p && o.file_stem() == p.file_stem() && o.extension() != p.extension())
-    };
-    let mut items: Vec<LibItem> = entries
+    litbg_ipc::library_items(&dir)
         .iter()
-        .filter(|p| !is_preview(p))
         .filter_map(|p| {
             let kind = litbg_ipc::kind_of(p)?;
             let size = if p.is_dir() { dir_size(p) } else { std::fs::metadata(p).map(|m| m.len()).unwrap_or(0) };
@@ -141,9 +134,7 @@ fn library() -> Vec<LibItem> {
                 thumb,
             })
         })
-        .collect();
-    items.sort_by_key(|a| a.name.to_lowercase());
-    items
+        .collect()
 }
 
 // Commands run off the UI thread so pipe calls never freeze the window.

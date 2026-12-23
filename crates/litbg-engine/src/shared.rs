@@ -1,7 +1,7 @@
 //! Types every platform backend speaks: a monitor as the control protocol sees it, and the
 //! plan of which video goes on which monitor.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::config::Config;
 
@@ -23,4 +23,13 @@ pub fn plan(cfg: &Config, override_video: Option<&PathBuf>, monitors: &[MonitorI
             Some((m.device.clone(), path))
         })
         .collect()
+}
+
+/// Whether this system can show `path`, and it is there. Web addresses are taken on trust.
+pub fn usable(path: &Path) -> bool {
+    match litbg_ipc::kind_of(path) {
+        Some(litbg_ipc::Kind::Video) => path.exists(),
+        Some(_) => cfg!(windows) && (litbg_ipc::is_url(&path.to_string_lossy()) || path.exists()),
+        None => false,
+    }
 }

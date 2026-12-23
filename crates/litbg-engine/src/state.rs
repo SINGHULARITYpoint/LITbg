@@ -14,3 +14,9 @@ pub static DISPLAY_OFF: AtomicBool = AtomicBool::new(false);
 
 /// Set when the translucent taskbar settings changed.
 pub static TASKBAR_DIRTY: AtomicBool = AtomicBool::new(false);
+
+/// Next (+1) and previous (-1) presses from the tray and the hotkeys, waiting for the main loop.
+#[cfg(windows)]
+pub static STEPS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+/// Set when the hotkeys must be registered again.
+pub static HOTKEYS_DIRTY: AtomicBool = AtomicBool::new(true);

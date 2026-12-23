@@ -13,6 +13,8 @@
 
 mod commands;
 mod config;
+mod director;
+mod sense;
 mod shared;
 mod state;
 
