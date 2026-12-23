@@ -17,7 +17,7 @@ litbg - control the LITbg wallpaper engine
   litbg pause | play                        pause or resume playback
   litbg next | prev [--monitor M]           the next or previous wallpaper of the playlist (or of the library)
   litbg playlist                            list the playlists
-  litbg playlist new NAME FILES... [--every 10m] [--shuffle]      (30s, 10m, 2h; 10s to 24h)
+  litbg playlist new NAME FILES... [--every 10m] [--shuffle]      (or a folder; 30s, 10m, 2h; 10s to 24h)
   litbg playlist set NAME [--every 10m] [--shuffle on|off]
   litbg playlist play NAME [--monitor M] | stop [--monitor M] | delete NAME
   litbg setup [save NAME | load NAME | delete NAME]               what is on all screens, under a name

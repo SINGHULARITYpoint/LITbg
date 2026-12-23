@@ -4,6 +4,20 @@ All notable changes to LITbg. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Added
+- Playlists: wallpapers that change on a timer (10 seconds to 24 hours), in order or shuffled, on one screen or all. `litbg playlist`, or the Playlists page in the app.
+- Next and previous wallpaper: in the tray, in the app, `litbg next` and `litbg prev`, and as hotkeys. Without a playlist they walk through the library.
+- Setups: save what every screen shows under a name and switch to it later (`litbg setup`).
+- Schedule: load setups at set times of day, or with the system's light and dark theme (`litbg schedule`).
+- App rules: load a setup, or pause, while a program runs; everything goes back when it closes (`litbg rule`).
+- Hotkeys for pause, next and previous (Windows; off until you set them). `litbg status` and the app say when another program already uses one.
+- The app has pages now: Wallpapers, Playlists, Schedule, App rules and Settings.
+
+### Changed
+- Changing a wallpaper only touches the screen it is for, and the old wallpaper stays until the new one has its first picture (Windows and Linux).
+- Pictures (JPEG, PNG, BMP) are drawn by the engine itself on Windows instead of a web view. GIF, WebP and AVIF still use the web view.
+- A wallpaper that can't be played is skipped after three tries, and `litbg status` says why.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

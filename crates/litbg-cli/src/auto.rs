@@ -36,13 +36,18 @@ fn words(args: &[String]) -> &[String] {
     &args[..n]
 }
 
-/// A wallpaper as the engine wants it: a full path, or a web address as it is.
-fn wallpaper(arg: &str) -> Result<PathBuf, String> {
+/// Wallpapers as the engine wants them: full paths, and web addresses as they are. A folder that
+/// is not itself a web page stands for everything in it.
+fn wallpapers(arg: &str) -> Result<Vec<PathBuf>, String> {
     if litbg_ipc::is_url(arg) {
-        return Ok(PathBuf::from(arg));
+        return Ok(vec![PathBuf::from(arg)]);
     }
     let p = std::fs::canonicalize(arg).map_err(|e| format!("{arg}: {e}"))?;
-    Ok(PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\")))
+    let p = PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\"));
+    if p.is_dir() && litbg_ipc::kind_of(&p).is_none() {
+        return Ok(litbg_ipc::library_items(&p));
+    }
+    Ok(vec![p])
 }
 
 /// Applies `--every` and `--shuffle [on|off]`.
@@ -107,9 +112,9 @@ fn playlist(args: &[String], mut auto: Auto) -> Result<Todo, String> {
             show(auto.playlists.iter().map(line).collect(), "no playlists yet (litbg playlist new NAME FILES...)")
         }
         (Some("new"), Some(name)) => {
-            let items = names[2..].iter().map(|f| wallpaper(f)).collect::<Result<Vec<_>, _>>()?;
+            let items = names[2..].iter().map(|f| wallpapers(f)).collect::<Result<Vec<_>, _>>()?.concat();
             if items.is_empty() {
-                return Err("a playlist needs at least one file".into());
+                return Err("a playlist needs at least one wallpaper".into());
             }
             let mut p = Playlist { name: name.clone(), items, every_secs: 30 * 60, shuffle: false };
             playlist_flags(&mut p, args)?;
@@ -287,6 +292,19 @@ mod tests {
         assert!(run("playlist set Nope --every 1h", &a).is_err());
         assert!(run("playlist delete Nope", &a).is_err());
         assert!(run("playlist dance", &a).is_err());
+    }
+
+    #[test]
+    fn a_folder_stands_for_the_wallpapers_in_it() {
+        let dir = std::env::temp_dir().join(format!("litbg-cli-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["b.mp4", "a.mp4", "notes.txt"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        let a = after(&format!("playlist new All {}", dir.display()), &Auto::default());
+        let names: Vec<_> = a.playlists[0].items.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["a.mp4", "b.mp4"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

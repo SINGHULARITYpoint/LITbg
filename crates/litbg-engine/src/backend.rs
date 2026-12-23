@@ -4,6 +4,7 @@
 use crate::shared::MonitorInfo;
 
 /// Something that went wrong, and the video it happened with if it was one video's fault.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub struct Failure {
     pub path: Option<std::path::PathBuf>,
     pub message: String,
