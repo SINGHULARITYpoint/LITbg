@@ -258,6 +258,11 @@ fn set_taskbar(mode: Option<String>, tint: Option<String>, hide_line: Option<boo
     call(Request::SetTaskbar { mode, tint, hide_line, maximized }).map(|_| ())
 }
 
+#[tauri::command(async)]
+fn set_taskbar_extras(extras: litbg_ipc::TaskbarExtras) -> Result<(), String> {
+    call(Request::SetTaskbarExtras { extras }).map(|_| ())
+}
+
 // Commands run off the UI thread so pipe calls never freeze the window.
 #[tauri::command(async)]
 fn import_lively() -> Result<Vec<String>, String> {
@@ -326,6 +331,7 @@ fn main() {
             set_paused,
             set_settings,
             set_taskbar,
+            set_taskbar_extras,
             import_lively,
             quit_engine,
             autostart,

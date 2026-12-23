@@ -182,6 +182,17 @@ fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
+/// The desktop or a taskbar, not a program's window.
+pub fn is_shell(hwnd: HWND) -> bool {
+    SHELL_CLASSES.contains(&class_name(hwnd).as_str())
+}
+
+/// The part of the screen windows can use right now. It grows while the taskbar hides itself.
+fn work_area(mon: &Monitor) -> RECT {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if unsafe { GetMonitorInfoW(mon.handle, &mut info) }.as_bool() { info.rcWork } else { mon.work }
+}
+
 /// True when the foreground window hides the given monitor (fullscreen, or maximized on it).
 pub fn monitor_covered(mon: &Monitor, count_maximized: bool) -> bool {
     unsafe {
@@ -189,7 +200,7 @@ pub fn monitor_covered(mon: &Monitor, count_maximized: bool) -> bool {
         if fg.0.is_null() || !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() {
             return false;
         }
-        if SHELL_CLASSES.contains(&class_name(fg).as_str()) {
+        if is_shell(fg) {
             return false;
         }
         let mut r = RECT::default();
@@ -197,7 +208,7 @@ pub fn monitor_covered(mon: &Monitor, count_maximized: bool) -> bool {
             return false;
         }
         let covers = |t: &RECT| r.left <= t.left && r.top <= t.top && r.right >= t.right && r.bottom >= t.bottom;
-        covers(&mon.rect) || (count_maximized && IsZoomed(fg).as_bool() && covers(&mon.work))
+        covers(&mon.rect) || (count_maximized && IsZoomed(fg).as_bool() && covers(&work_area(mon)))
     }
 }
 

@@ -13,9 +13,11 @@ use serde::{Deserialize, Serialize};
 mod auto;
 mod kind;
 mod library;
+mod taskbar;
 pub use auto::*;
 pub use kind::*;
 pub use library::library_items;
+pub use taskbar::*;
 
 /// File name of the engine program next to the CLI and the app.
 pub const ENGINE_EXE: &str = if cfg!(windows) { "litbg-engine.exe" } else { "litbg-engine" };
@@ -61,6 +63,8 @@ pub enum Request {
         #[serde(default)]
         maximized: Option<String>,
     },
+    /// Replaces the smarter taskbar's settings (Windows).
+    SetTaskbarExtras { extras: TaskbarExtras },
     ImportLively,
     /// Next wallpaper: a playlist moves on, anything else walks through the library.
     Next { monitor: String },
@@ -112,6 +116,14 @@ pub struct Status {
     pub taskbar_hide_line: bool,
     #[serde(default)]
     pub taskbar_maximized: String,
+    #[serde(default)]
+    pub taskbar_extras: TaskbarExtras,
+    /// What is shown next to the taskbar clock right now.
+    #[serde(default)]
+    pub taskbar_info: String,
+    /// The place the weather is for, as the weather service names it.
+    #[serde(default)]
+    pub weather_place: String,
     pub config_path: PathBuf,
     pub library_path: PathBuf,
     pub pause_on_maximized: bool,

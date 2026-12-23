@@ -3,7 +3,8 @@
 //! On Windows 11 the taskbar draws its background in XAML inside Explorer, where a plain window call can't
 //! reach it. Windows has a debugging door for that (`InitializeXamlDiagnosticsEx`, what Visual Studio's live
 //! visual tree uses): it loads a DLL of ours into Explorer and tells it about every XAML element. We watch
-//! for the taskbar's background rectangle and swap its brush.
+//! for the taskbar's background rectangle and swap its brush, and for its clock, to put a line of
+//! our own beside it.
 //!
 //! Everything here must be careful: it runs inside Explorer. No panic may cross into it and nothing may block
 //! its UI thread. The DLL does nothing at all unless the engine's `EVT_ENABLE` event exists.
@@ -11,6 +12,7 @@
 #![cfg(windows)]
 #![allow(clippy::missing_safety_doc)]
 
+mod clock;
 mod site;
 mod xaml;
 mod xamlom;

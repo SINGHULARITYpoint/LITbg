@@ -196,6 +196,10 @@ input[type=text], input[type=time] {
 .key.listening { border-color: var(--on); color: var(--on); }
 .warning { margin: 12px 0 0; color: var(--warn); white-space: pre-line; }
 
+.chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.chip { padding: 5px 12px; border-radius: 999px; font-size: 13px; }
+.chip[aria-pressed=true] { border-color: var(--on); color: var(--on); }
+
 dialog {
   width: min(760px, 92vw); max-height: 84vh; padding: 20px; border: 1px solid var(--line); border-radius: 16px;
   background: var(--panel); color: var(--text);

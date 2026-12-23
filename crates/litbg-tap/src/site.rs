@@ -22,10 +22,10 @@ use windows_core::{BOOL, GUID, HRESULT, IInspectable, IUnknown, Interface, PCWST
 use litbg_taskbar::shared::{self, Settings};
 use crate::xaml::{
     AcrylicBackgroundSource, AcrylicBrush, Brush, DependencyObject, DependencyPropertyChangedCallback,
-    DispatcherQueue, DispatcherQueueHandler, FrameworkElement, Rectangle, Shape, SolidColorBrush, VisualTreeHelper,
+    DispatcherQueue, DispatcherQueueHandler, FrameworkElement, Rectangle, Shape, SolidColorBrush, TextBlock, VisualTreeHelper,
 };
 use crate::xamlom::*;
-use crate::{CLSID_TAP_SITE, log, module};
+use crate::{CLSID_TAP_SITE, clock, log, module};
 
 pub fn in_explorer() -> bool {
     let mut buf = [0u16; 260];
@@ -94,6 +94,7 @@ unsafe impl<T> Send for SendBox<T> {}
 unsafe impl<T> Sync for SendBox<T> {}
 
 static DISPATCHER: Mutex<Option<SendBox<DispatcherQueue>>> = Mutex::new(None);
+static LINE: Mutex<String> = Mutex::new(String::new());
 static LATEST: Mutex<Settings> = Mutex::new(Settings { version: 0, mode: 0, tint: 0, flags: 0, owner_pid: 0 });
 
 struct Entry {
@@ -102,6 +103,8 @@ struct Entry {
     is_fill: bool,
     original: Option<Brush>,
     ours: Option<Brush>,
+    /// Which `MODE_` our brush is for.
+    ours_mode: u32,
     token: i64,
 }
 
@@ -128,8 +131,23 @@ fn acrylic(argb: u32) -> windows_core::Result<Brush> {
     b.cast()
 }
 
+/// Gives our brush a new colour, if it is of the right kind already. The colour follows the
+/// wallpaper in small steps, so making a new brush each time would be a waste.
+fn recolour(e: &Entry, s: &Settings) -> bool {
+    let Some(b) = e.ours.as_ref().filter(|_| e.is_fill && e.ours_mode == s.mode) else { return false };
+    let done = match s.mode {
+        shared::MODE_ACRYLIC => b.cast::<AcrylicBrush>().and_then(|b| b.SetTintColor(color(s.tint))),
+        shared::MODE_SOLID => b.cast::<SolidColorBrush>().and_then(|b| b.SetColor(color(s.tint))),
+        _ => return false,
+    };
+    done.is_ok()
+}
+
 /// XAML thread only.
 fn apply_entry(e: &mut Entry, s: &Settings) {
+    if recolour(e, s) {
+        return;
+    }
     APPLYING.with(|a| a.set(true));
     let brush = if s.mode == shared::MODE_OFF {
         None
@@ -147,6 +165,7 @@ fn apply_entry(e: &mut Entry, s: &Settings) {
         Some(b) => {
             if e.shape.SetFill(&b).is_ok() {
                 e.ours = Some(b);
+                e.ours_mode = s.mode;
             }
         }
         None => {
@@ -174,6 +193,11 @@ fn apply_all() {
             }
         }
     });
+    let line = LINE.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let shown = clock::show(&line);
+    if !line.is_empty() {
+        shared::write_report(if shown { shared::REPORT_SHOWN } else { shared::REPORT_NO_CLOCK });
+    }
 }
 
 /// Explorer (or something else) replaced the fill: remember it as the new original and put our look back.
@@ -261,6 +285,7 @@ impl Watcher_Impl {
         }
         if mutation == MUTATION_REMOVE {
             let handle = element.handle;
+            clock::gone(handle);
             ENTRIES.with(|v| {
                 if let Ok(mut v) = v.try_borrow_mut() {
                     v.retain(|e| {
@@ -279,6 +304,14 @@ impl Watcher_Impl {
         }
         let type_name = element.type_name.to_string();
         let name = element.name.to_string();
+        if name == "TimeInnerTextBlock" && type_name == "Windows.UI.Xaml.Controls.TextBlock" {
+            if let Some(time) = from_handle::<TextBlock>(&self.diag, element.handle) {
+                clock::found(element.handle, time);
+                // Not from in here: the tree is still being put together.
+                refresh();
+            }
+            return;
+        }
         if type_name != "Windows.UI.Xaml.Shapes.Rectangle" || !(name == "BackgroundFill" || name == "BackgroundStroke") {
             return;
         }
@@ -302,7 +335,7 @@ impl Watcher_Impl {
         })()
         .unwrap_or(0);
         log(&format!("taskbar {name} found (handle {})", element.handle));
-        let mut entry = Entry { handle: element.handle, shape, is_fill, original, ours: None, token };
+        let mut entry = Entry { handle: element.handle, shape, is_fill, original, ours: None, ours_mode: shared::MODE_OFF, token };
         let s = *LATEST.lock().unwrap_or_else(|p| p.into_inner());
         apply_entry(&mut entry, &s);
         ENTRIES.with(|v| {
@@ -313,8 +346,16 @@ impl Watcher_Impl {
     }
 }
 
-fn publish(s: Settings) {
+fn publish(s: Settings, line: Option<String>) {
     *LATEST.lock().unwrap_or_else(|p| p.into_inner()) = s;
+    if let Some(l) = line {
+        *LINE.lock().unwrap_or_else(|p| p.into_inner()) = l;
+    }
+    refresh();
+}
+
+/// Applies the latest look and line on the XAML thread, a little later.
+fn refresh() {
     let q = DISPATCHER.lock().ok().and_then(|d| d.as_ref().map(|b| SendBox(b.0.clone())));
     if let Some(q) = q {
         let h = DispatcherQueueHandler::new(|| {
@@ -343,21 +384,21 @@ fn control_loop() {
             first = false;
             let idx = r.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
             if idx == 0 {
-                if let Some(s) = shared::read() {
+                if let Some((s, line)) = shared::read() {
                     if owner.map(|(p, _)| p) != Some(s.owner_pid) {
                         if let Some((_, h)) = owner.take() {
                             let _ = CloseHandle(h);
                         }
                         owner = OpenProcess(PROCESS_SYNCHRONIZE, false, s.owner_pid).ok().map(|h| (s.owner_pid, h));
                     }
-                    publish(s);
+                    publish(s, line);
                 }
             } else if idx == 1 {
                 if let Some((_, h)) = owner.take() {
                     let _ = CloseHandle(h);
                 }
                 log("owner exited, restoring the taskbar");
-                publish(Settings::default());
+                publish(Settings::default(), Some(String::new()));
             } else {
                 log("control: wait failed");
                 return;

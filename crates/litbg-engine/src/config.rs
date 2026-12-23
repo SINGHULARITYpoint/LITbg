@@ -29,6 +29,9 @@ pub struct TaskbarConfig {
     /// Look while a window is maximized: `same` (default), or off, clear, solid, acrylic.
     #[serde(default = "same")]
     pub maximized: String,
+    /// Hiding, the wallpaper's colour, and the line next to the clock.
+    #[serde(flatten)]
+    pub extras: litbg_ipc::TaskbarExtras,
 }
 
 fn same() -> String {
@@ -45,7 +48,7 @@ fn default_tint() -> String {
 
 impl Default for TaskbarConfig {
     fn default() -> Self {
-        Self { mode: off(), tint: default_tint(), hide_line: false, maximized: same() }
+        Self { mode: off(), tint: default_tint(), hide_line: false, maximized: same(), extras: Default::default() }
     }
 }
 
@@ -120,6 +123,9 @@ impl Config {
                 if let Err(e) = c.auto.check() {
                     eprintln!("config {}: {e}", path.display());
                 }
+                if let Err(e) = c.taskbar.extras.check() {
+                    eprintln!("config {}: {e}", path.display());
+                }
                 Some(c)
             }
             Err(e) => {
@@ -172,6 +178,17 @@ mod tests {
         assert!(c.pause_on_battery);
         assert_eq!(c.auto, litbg_ipc::Auto::default());
         assert_eq!(c.auto.schedule.mode, "off");
+    }
+
+    #[test]
+    fn a_taskbar_from_before_v04_loads_with_the_extras_off_and_they_survive_saving() {
+        let old = r#"{"taskbar":{"mode":"acrylic","tint":"00000000","hide_line":true}}"#;
+        let mut c: Config = serde_json::from_str(old).unwrap();
+        assert_eq!((c.taskbar.mode.as_str(), &c.taskbar.extras), ("acrylic", &litbg_ipc::TaskbarExtras::default()));
+        c.taskbar.extras.clock = vec!["cpu".into()];
+        c.taskbar.extras.hide_when_maximized = true;
+        let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.taskbar.extras, c.taskbar.extras);
     }
 
     #[test]

@@ -54,6 +54,8 @@ Filename: "{app}\litbg-app.exe"; Description: "Open LITbg"; Flags: nowait postin
 
 [UninstallRun]
 Filename: "{app}\litbg.exe"; Parameters: "quit"; Flags: runhidden; RunOnceId: "StopEngine"
+; If the engine crashed, Windows' own auto-hide setting for the taskbar may still be changed.
+Filename: "{app}\litbg-engine.exe"; Parameters: "--restore-taskbar"; Flags: runhidden; RunOnceId: "RestoreTaskbar"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

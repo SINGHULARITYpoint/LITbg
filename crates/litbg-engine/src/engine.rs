@@ -17,19 +17,21 @@ use windows::Win32::Media::MediaFoundation::IMFDXGIDeviceManager;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::Result;
 
+use crate::colour::Rgb;
 use crate::decoder::Decoder;
 use crate::desktop::{self, Monitor};
 use crate::gpu::{self, Gpu};
 use crate::retry::Retry;
 use crate::still;
-use crate::surface::Surface;
+use crate::surface::{self, Surface};
 
 /// Workers that may run at once. Pressing Next quickly must not open ten decoders.
 const MAX_WORKERS: usize = 2;
 
 enum Source {
     Video(Decoder),
-    Still(ID3D11Texture2D),
+    /// The picture and a few of its pixels.
+    Still(ID3D11Texture2D, Vec<Rgb>),
 }
 
 struct Group {
@@ -40,6 +42,15 @@ struct Group {
     was_idle: bool,
     /// Decoding failed: the last picture stays until something replaces it.
     broken: bool,
+    /// A few of the wallpaper's pixels, and the number of the look that took them.
+    taste: Option<(u64, Vec<Rgb>)>,
+}
+
+/// What the main colour of a wallpaper is made from.
+pub struct Taste<'a> {
+    pub look: u64,
+    pub pixels: &'a [Rgb],
+    pub video: bool,
 }
 
 /// A wallpaper that a worker thread is opening.
@@ -78,11 +89,15 @@ pub struct Engine {
     workers: Arc<AtomicUsize>,
     retry: Retry,
     covered: Vec<String>,
+    /// Whether somebody wants to know the colours of the wallpapers.
+    pub tasting: bool,
+    looks: u64,
 }
 
 fn open_source(manager: &IMFDXGIDeviceManager, ctx: &ID3D11DeviceContext, path: &Path, still: Option<(u32, u32)>) -> Result<Source> {
     if let Some(size) = still {
-        return Ok(Source::Still(still::load(ctx, path, size)?));
+        let (picture, pixels) = still::load(ctx, path, size)?;
+        return Ok(Source::Still(picture, pixels));
     }
     let mut d = Decoder::open(manager, path)?;
     d.prime()?;
@@ -205,7 +220,7 @@ impl Engine {
                         let fps = d.fps.0 as f64 / d.fps.1 as f64;
                         eprintln!("decoder: {} {}x{} @ {fps:.2} fps on {}", o.path.display(), d.width, d.height, o.gpu.name);
                     }
-                    let mut g = Group { gpu: o.gpu.clone(), path: o.path, source, surfaces: Vec::new(), was_idle: false, broken: false };
+                    let mut g = Group { gpu: o.gpu.clone(), path: o.path, source, surfaces: Vec::new(), was_idle: false, broken: false, taste: None };
                     for mon in &o.monitors {
                         let s = self.take_surface(mon, &o.gpu)?;
                         g.surfaces.push(s);
@@ -250,7 +265,7 @@ impl Engine {
     /// Frees the decoders after a long pause. Still pictures cost nothing and stay.
     pub fn release_videos(&mut self) {
         self.openings.clear();
-        self.groups.retain(|g| matches!(g.source, Source::Still(_)));
+        self.groups.retain(|g| matches!(g.source, Source::Still(..)));
     }
 
     pub fn has_videos(&self) -> bool {
@@ -264,6 +279,24 @@ impl Engine {
     /// True once the screen shows `path`.
     pub fn showing(&self, device: &str, path: &Path) -> bool {
         self.groups.iter().any(|g| !g.broken && g.path == path && g.surfaces.iter().any(|s| s.monitor.device == device && s.presented > 0))
+    }
+
+    /// The colours of what the screen shows, once a picture of it has been looked at.
+    pub fn taste(&mut self, device: &str, path: &Path) -> Option<Taste<'_>> {
+        let g = self.groups.iter_mut().find(|g| !g.broken && g.path == path && g.surfaces.iter().any(|s| s.monitor.device == device))?;
+        let video = matches!(g.source, Source::Video(_));
+        if let (None, Source::Still(_, pixels)) = (&g.taste, &g.source) {
+            self.looks += 1;
+            g.taste = Some((self.looks, pixels.clone()));
+        }
+        g.taste.as_ref().map(|(look, pixels)| Taste { look: *look, pixels, video })
+    }
+
+    /// Looks at the video again with its next picture.
+    pub fn taste_again(&mut self, device: &str) {
+        for g in self.groups.iter_mut().filter(|g| g.surfaces.iter().any(|s| s.monitor.device == device)) {
+            g.taste = None;
+        }
     }
 
     /// Device names of monitors currently showing pictures.
@@ -303,8 +336,16 @@ impl Engine {
                 decoder.reset_clock();
                 g.was_idle = false;
             }
+            let (tasting, looks) = (self.tasting, &mut self.looks);
             let shown = decoder.poll().and_then(|sample| match sample {
-                Some(sample) => g.surfaces.iter_mut().filter(|s| !s.covered).try_for_each(|s| s.present(&g.gpu, &sample)),
+                Some(sample) => {
+                    if tasting && g.taste.is_none() {
+                        *looks += 1;
+                        // Without an answer the taskbar keeps its colour; the video goes on either way.
+                        g.taste = Some((*looks, surface::shrink(&g.gpu, &sample, decoder).unwrap_or_default()));
+                    }
+                    g.surfaces.iter_mut().filter(|s| !s.covered).try_for_each(|s| s.present(&g.gpu, &sample))
+                }
                 None => Ok(()),
             });
             if let Err(e) = shown {
@@ -338,7 +379,7 @@ impl Group {
     /// Readies the surfaces for this wallpaper and puts its first picture on them.
     fn start(&mut self) -> Result<()> {
         match &mut self.source {
-            Source::Still(picture) => {
+            Source::Still(picture, _) => {
                 for s in &mut self.surfaces {
                     s.present_picture(&self.gpu, picture)?;
                 }

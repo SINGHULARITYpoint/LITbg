@@ -37,6 +37,9 @@ jobs:
         run: cargo clippy --release --workspace
       - name: Unit tests
         run: cargo test --release --workspace
+      - name: The taskbar DLL builds the way it ships (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build --profile tap -p litbg-tap
       # Linux and macOS: the engine starts, serves the control socket, and the CLI can drive it.
       - name: Engine and CLI talk to each other (Linux, macOS)
         if: runner.os != 'Windows'
@@ -86,4 +89,6 @@ jobs:
             target/release/litbg-engine.exe
             target/release/litbg-app
             target/release/litbg-app.exe
+            target/release/litbg-web.exe
+            target/tap/litbg_tap.dll
           if-no-files-found: error
