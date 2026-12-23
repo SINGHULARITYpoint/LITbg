@@ -6,9 +6,19 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-pub const EVERY: Duration = Duration::from_secs(30 * 60);
-/// After a failure: soon again, but without hammering a service that is down.
-pub const RETRY: Duration = Duration::from_secs(5 * 60);
+const EVERY: Duration = Duration::from_secs(30 * 60);
+/// After a failure: soon again, because the network may only just be coming up, then less often.
+const RETRY: Duration = Duration::from_secs(15);
+const RETRY_MOST: Duration = Duration::from_secs(5 * 60);
+
+/// How long to wait after this many failures in a row.
+pub fn wait_after(failures: u32) -> Duration {
+    match failures {
+        0 => EVERY,
+        n => (RETRY * 2u32.pow((n - 1).min(10))).min(RETRY_MOST),
+    }
+}
+
 /// Weather older than this is not shown any more.
 pub const STALE: Duration = Duration::from_secs(2 * 60 * 60);
 
@@ -29,18 +39,33 @@ fn escape(text: &str) -> String {
         .collect()
 }
 
-/// Host and path that look up a city.
+/// "Paris, Texas" as the name to look up and what else has to fit.
+fn split(city: &str) -> (&str, &str) {
+    let (name, rest) = city.split_once(',').unwrap_or((city, ""));
+    (name.trim(), rest.trim())
+}
+
+/// Host and path that look up a city. The service only searches names, so what comes after a comma
+/// is compared here.
 pub fn place_request(city: &str) -> (&'static str, String) {
-    ("geocoding-api.open-meteo.com", format!("/v1/search?name={}&count=1&language=en&format=json", escape(city)))
+    let (name, rest) = split(city);
+    let count = if rest.is_empty() { 1 } else { 50 };
+    ("geocoding-api.open-meteo.com", format!("/v1/search?name={}&count={count}&language=en&format=json", escape(name)))
 }
 
 /// `Ok(None)`: the service knows no such place.
-pub fn parse_place(answer: &str) -> Result<Option<Place>, String> {
+pub fn parse_place(answer: &str, city: &str) -> Result<Option<Place>, String> {
     let v: Value = serde_json::from_str(answer).map_err(|_| "the weather service sent something else than an answer")?;
     if v["error"] == true {
         return Err(v["reason"].as_str().unwrap_or("the weather service refused").to_string());
     }
-    let r = &v["results"][0];
+    let wanted: Vec<String> = split(city).1.split(',').map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect();
+    let fits = |r: &&Value| {
+        let known: Vec<String> =
+            ["admin1", "admin2", "country", "country_code"].iter().filter_map(|k| r[*k].as_str()).map(str::to_lowercase).collect();
+        wanted.iter().all(|w| known.contains(w))
+    };
+    let Some(r) = v["results"].as_array().and_then(|all| all.iter().find(fits)) else { return Ok(None) };
     let (Some(name), Some(lat), Some(lon)) = (r["name"].as_str(), r["latitude"].as_f64(), r["longitude"].as_f64()) else {
         return Ok(None);
     };
@@ -149,19 +174,37 @@ mod tests {
     #[test]
     fn a_place_is_named_in_full() {
         let a = r#"{"results":[{"id":1,"name":"Paris","latitude":48.85341,"longitude":2.3488,"country":"France","admin1":"Île-de-France"}]}"#;
-        let p = parse_place(a).unwrap().unwrap();
+        let p = parse_place(a, "Paris").unwrap().unwrap();
         assert_eq!(p.name, "Paris, Île-de-France, France");
         assert_eq!(weather_request(&p, false).1, "/v1/forecast?latitude=48.85&longitude=2.35&current=temperature_2m,weather_code");
         assert!(weather_request(&p, true).1.ends_with("&temperature_unit=fahrenheit"));
         let s = r#"{"results":[{"name":"Singapore","latitude":1.3,"longitude":103.9,"country":"Singapore"}]}"#;
-        assert_eq!(parse_place(s).unwrap().unwrap().name, "Singapore");
+        assert_eq!(parse_place(s, "Singapore").unwrap().unwrap().name, "Singapore");
+    }
+
+    #[test]
+    fn the_right_paris_can_be_asked_for() {
+        assert_eq!(place_request("Paris, Texas").1, "/v1/search?name=Paris&count=50&language=en&format=json");
+        let a = r#"{"results":[
+            {"name":"Paris","latitude":48.9,"longitude":2.3,"country":"France","country_code":"FR","admin1":"Île-de-France"},
+            {"name":"Paris","latitude":33.7,"longitude":-95.6,"country":"United States","country_code":"US","admin1":"Texas"}]}"#;
+        let name = |city: &str| parse_place(a, city).unwrap().map(|p| p.name);
+        assert_eq!(name("Paris").unwrap(), "Paris, Île-de-France, France");
+        assert_eq!(name("paris, texas, us").unwrap(), "Paris, Texas, United States");
+        assert_eq!(name("Paris, Ohio"), None);
+    }
+
+    #[test]
+    fn failures_are_retried_soon_and_then_less_often() {
+        assert_eq!([1, 2, 3, 9, 4000].map(|n| wait_after(n).as_secs()), [15, 30, 60, 300, 300]);
+        assert_eq!(wait_after(0), EVERY);
     }
 
     #[test]
     fn unknown_places_and_bad_answers_are_told_apart() {
-        assert_eq!(parse_place(r#"{"generationtime_ms":0.5}"#), Ok(None));
-        assert!(parse_place("<html>sign in to the hotel wifi</html>").is_err());
-        assert_eq!(parse_place(r#"{"error":true,"reason":"Daily API request limit exceeded."}"#), Err("Daily API request limit exceeded.".into()));
+        assert_eq!(parse_place(r#"{"generationtime_ms":0.5}"#, "x"), Ok(None));
+        assert!(parse_place("<html>sign in to the hotel wifi</html>", "x").is_err());
+        assert_eq!(parse_place(r#"{"error":true,"reason":"Daily API request limit exceeded."}"#, "x"), Err("Daily API request limit exceeded.".into()));
     }
 
     #[test]

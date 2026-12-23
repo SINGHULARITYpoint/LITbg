@@ -108,6 +108,10 @@ pub fn shrink(gpu: &Gpu, sample: &IMFSample, d: &Decoder) -> Result<Vec<Rgb>> {
         let vp_enum = gpu.vdev.CreateVideoProcessorEnumerator(&content)?;
         let vp = gpu.vdev.CreateVideoProcessor(&vp_enum, 0)?;
         set_colours(gpu, &vp);
+        // The decoder's texture can be taller than the picture, with green below it.
+        let whole = RECT { left: 0, top: 0, right: d.width as i32, bottom: d.height as i32 };
+        gpu.vctx.VideoProcessorSetStreamSourceRect(&vp, 0, true, Some(&whole));
+        gpu.vctx.VideoProcessorSetStreamAutoProcessingMode(&vp, 0, false);
         let mut desc = D3D11_TEXTURE2D_DESC {
             Width: SIDE,
             Height: SIDE,

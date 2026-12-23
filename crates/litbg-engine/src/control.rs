@@ -143,6 +143,12 @@ unsafe extern "system" fn control_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             }
             LRESULT(1)
         }
+        WM_ENDSESSION => {
+            if wp.0 != 0 {
+                crate::autohide::session_ends();
+            }
+            LRESULT(0)
+        }
         WM_CLOSE => {
             crate::QUIT.store(true, Ordering::SeqCst);
             LRESULT(0)

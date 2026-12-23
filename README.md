@@ -178,7 +178,7 @@ litbg taskbar --clock cpu,memory,gpu,song          # next to the clock; also: ba
 litbg taskbar --city Paris --unit c                # the weather, next to the clock. Or: --city off
 ```
 
-- **Hiding** switches Windows' own auto-hide setting, which covers all screens together. Your own setting comes back when LITbg exits or is uninstalled, and at the next start after a crash.
+- **Hiding** switches Windows' own auto-hide setting, which covers all screens together. Your own setting comes back when LITbg exits, when you sign out and when it is uninstalled, and at the next start after a crash.
 - **The colour** comes from one frame per wallpaper and is kept dark or light enough to read the taskbar. Web pages, GIFs and WebP pictures don't have one.
 - **Next to the clock** needs Windows 11. The clock itself is not changed. If a Windows update changes it, LITbg leaves it alone and says so in `litbg status`.
 - **Weather data by [Open-Meteo.com](https://open-meteo.com/)** ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). LITbg sends the city's name once each time it starts, then the place's coordinates every 30 minutes. Without a city it sends nothing.

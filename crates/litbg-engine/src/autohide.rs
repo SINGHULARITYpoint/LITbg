@@ -48,6 +48,14 @@ impl Hider {
         self.ours = Some(current);
     }
 
+    /// Call with the current setting before putting the user's back. Returns what that is, if
+    /// anything was changed.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn finish(&mut self, current: bool) -> Option<bool> {
+        self.ours?;
+        Some(self.before(current))
+    }
+
     /// Explorer started again: its setting says nothing about what the user wants.
     pub fn forget(&mut self) {
         self.ours = None;
@@ -55,11 +63,12 @@ impl Hider {
 }
 
 #[cfg(windows)]
-pub use os::{Watch, restore_now};
+pub use os::{Watch, restore_now, session_ends};
 
 #[cfg(windows)]
 mod os {
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
     use std::time::{Duration, Instant};
 
@@ -151,52 +160,105 @@ mod os {
         found
     }
 
-    /// Runs on a thread of its own, because these calls wait for Explorer. Dropping it puts the
-    /// user's setting back.
+    static SESSION_ENDS: AtomicBool = AtomicBool::new(false);
+
+    /// Windows is signing out or shutting down and ends us in a moment: puts the setting back now,
+    /// because Explorer keeps it for the next time.
+    pub fn session_ends() {
+        SESSION_ENDS.store(true, Ordering::SeqCst);
+        for _ in 0..40 {
+            if saved().is_none() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Hides the taskbar from a thread of its own, because these calls wait for Explorer. Dropping
+    /// it puts the user's setting back.
     pub struct Watch {
-        stop: Option<Sender<()>>,
+        on: Option<Sender<bool>>,
         done: Receiver<()>,
     }
 
     impl Watch {
-        /// With `on` false it only puts back what an earlier engine left behind.
+        /// Nothing if there is nothing to do: not switched on, and nothing to put back from before.
         pub fn start(on: bool) -> Option<Watch> {
             if !on && saved().is_none() {
                 return None;
             }
-            let (stop, stopped) = mpsc::channel();
-            let (tell, done) = mpsc::channel();
+            let (tell, told) = mpsc::channel();
+            let (finished, done) = mpsc::channel();
             std::thread::Builder::new()
                 .name("taskbar-hide".into())
                 .spawn(move || {
-                    if on { watch(&stopped) } else { while !restore_now() && !wait(&stopped, Duration::from_secs(2)) {} }
-                    let _ = tell.send(());
+                    let mut on = on;
+                    while let Some(next) = if on { watch(&told) } else { rest(&told) } {
+                        on = next;
+                    }
+                    let _ = finished.send(());
                 })
                 .ok()?;
-            Some(Watch { stop: Some(stop), done })
+            Some(Watch { on: Some(tell), done })
+        }
+
+        pub fn set(&self, on: bool) {
+            if let Some(tell) = &self.on {
+                let _ = tell.send(on);
+            }
         }
     }
 
     impl Drop for Watch {
         fn drop(&mut self) {
-            self.stop = None;
+            self.on = None;
             // If Explorer hangs, the saved setting is still there for the next start.
             let _ = self.done.recv_timeout(Duration::from_secs(3));
         }
     }
 
-    /// True when it is time to stop.
-    fn wait(stop: &Receiver<()>, time: Duration) -> bool {
-        !matches!(stop.recv_timeout(time), Err(RecvTimeoutError::Timeout))
+    enum Told {
+        Nothing,
+        Switch(bool),
+        Stop,
     }
 
-    fn watch(stop: &Receiver<()>) {
+    fn wait(told: &Receiver<bool>, time: Duration) -> Told {
+        match told.recv_timeout(time) {
+            _ if SESSION_ENDS.load(Ordering::SeqCst) => Told::Stop,
+            Ok(on) => Told::Switch(on),
+            Err(RecvTimeoutError::Timeout) => Told::Nothing,
+            Err(RecvTimeoutError::Disconnected) => Told::Stop,
+        }
+    }
+
+    /// Switched off: puts back what is saved, then waits. Nothing means stop.
+    fn rest(told: &Receiver<bool>) -> Option<bool> {
+        while !restore_now() {
+            match wait(told, Duration::from_secs(1)) {
+                Told::Switch(true) => return Some(true),
+                Told::Stop => {
+                    restore_now();
+                    return None;
+                }
+                _ => {}
+            }
+        }
+        told.recv().ok()
+    }
+
+    /// Switched on. Puts the user's setting back before it returns; nothing means stop.
+    fn watch(told: &Receiver<bool>) -> Option<bool> {
         let start = Instant::now();
         let mut hider = Hider::new(saved());
         let mut bar = taskbar();
         let mut pause = LOOK_EVERY;
-        while !wait(stop, pause) {
-            pause = LOOK_EVERY;
+        let next = loop {
+            match wait(told, pause) {
+                Told::Switch(false) => break Some(false),
+                Told::Stop => break None,
+                _ => pause = LOOK_EVERY,
+            }
             let now = taskbar();
             if now != bar {
                 bar = now;
@@ -213,13 +275,25 @@ mod os {
             if current != hide {
                 set_auto_hide(hwnd, hide);
             }
+            // Explorer may take a moment. Taking the old value for the new one would look like
+            // the user had changed it.
+            for _ in 0..10 {
+                if auto_hide(hwnd) == hide {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
             let after = auto_hide(hwnd);
             hider.after(after);
             if after != hide {
                 pause = Duration::from_secs(2); // Windows refused, perhaps by policy
             }
+        };
+        if let Some(wanted) = taskbar().filter(|b| Some(*b) == bar).and_then(|b| hider.finish(auto_hide(b))) {
+            let _ = save(wanted);
         }
         restore_now();
+        next
     }
 }
 
@@ -282,6 +356,16 @@ mod tests {
         go(&mut h, &mut s, true, 400);
         go(&mut h, &mut s, true, 700);
         assert_eq!(h.original, Some(true));
+    }
+
+    #[test]
+    fn a_change_made_just_before_the_end_counts_too() {
+        let (mut h, mut s) = (Hider::new(None), false);
+        assert_eq!(h.finish(true), None, "nothing was changed yet");
+        go(&mut h, &mut s, false, 0);
+        go(&mut h, &mut s, false, 300);
+        assert_eq!(h.finish(false), Some(false));
+        assert_eq!(h.finish(true), Some(true));
     }
 
     #[test]

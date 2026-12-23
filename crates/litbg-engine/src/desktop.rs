@@ -208,7 +208,11 @@ pub fn monitor_covered(mon: &Monitor, count_maximized: bool) -> bool {
             return false;
         }
         let covers = |t: &RECT| r.left <= t.left && r.top <= t.top && r.right >= t.right && r.bottom >= t.bottom;
-        covers(&mon.rect) || (count_maximized && IsZoomed(fg).as_bool() && covers(&work_area(mon)))
+        // While the taskbar hides itself, a maximized window is as large as a fullscreen one, but it
+        // still has its title bar.
+        let maximized = IsZoomed(fg).as_bool();
+        let titled = GetWindowLongPtrW(fg, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
+        (covers(&mon.rect) && !(maximized && titled)) || (count_maximized && maximized && covers(&work_area(mon)))
     }
 }
 

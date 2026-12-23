@@ -285,7 +285,9 @@ impl Watcher_Impl {
         }
         if mutation == MUTATION_REMOVE {
             let handle = element.handle;
-            clock::gone(handle);
+            if clock::gone(handle) {
+                refresh();
+            }
             ENTRIES.with(|v| {
                 if let Ok(mut v) = v.try_borrow_mut() {
                     v.retain(|e| {
@@ -306,6 +308,14 @@ impl Watcher_Impl {
         let name = element.name.to_string();
         if name == "TimeInnerTextBlock" && type_name == "Windows.UI.Xaml.Controls.TextBlock" {
             if let Some(time) = from_handle::<TextBlock>(&self.diag, element.handle) {
+                // Windows changes the text's colour with the light and dark theme: ours follows.
+                let follow = DependencyPropertyChangedCallback::new(|_, _| {
+                    refresh();
+                    Ok(())
+                });
+                if let (Ok(d), Ok(dp)) = (time.cast::<DependencyObject>(), TextBlock::ForegroundProperty()) {
+                    let _ = d.RegisterPropertyChangedCallback(&dp, &follow);
+                }
                 clock::found(element.handle, time);
                 // Not from in here: the tree is still being put together.
                 refresh();

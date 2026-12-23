@@ -56,8 +56,6 @@ pub struct Host {
     error: Option<String>,
     start: Instant,
     hiding: Option<Watch>,
-    /// `hiding` only puts back what an earlier engine left behind.
-    recovering: bool,
     info: Info,
     line: String,
     line_since: Option<Instant>,
@@ -174,7 +172,6 @@ impl Host {
             error: None,
             start: Instant::now(),
             hiding: None,
-            recovering: false,
             info: Info::default(),
             line: String::new(),
             line_since: None,
@@ -260,10 +257,9 @@ impl Host {
         }
 
         let hide = cfg.extras.hide_when_maximized;
-        if self.hiding.is_none() || self.recovering == hide {
-            self.hiding = None; // puts the setting back before anything new starts
-            self.hiding = Watch::start(hide);
-            self.recovering = !hide;
+        match &self.hiding {
+            Some(w) => w.set(hide),
+            None => self.hiding = Watch::start(hide),
         }
 
         let allowed = std::env::var_os("LITBG_NO_TAP").is_none();
@@ -322,6 +318,7 @@ impl Host {
                 m.again = Some(Instant::now() + LOOK_AGAIN);
             } else {
                 m.pixels = pixels.to_vec();
+                m.looks = 0; // the same video starts black again after a long pause
                 m.theme_at = None;
             }
         }

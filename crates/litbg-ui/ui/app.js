@@ -117,7 +117,7 @@ function renderTaskbar(s) {
     $("weather-city").value = e.city;
     $("weather-unit").value = e.fahrenheit ? "f" : "c";
   }
-  $("weather-note").textContent = !e.city ? "Type a city. Nothing is sent until you do."
+  $("weather-note").textContent = !e.city ? "Type a city, such as Paris or Paris, Texas. Nothing is sent until you do."
     : s.weather_place ? `For ${s.weather_place}. Weather data by Open-Meteo.com.` : "Asking Open-Meteo.com.";
   const problems = (s.notes || []).filter((n) => /taskbar|clock|weather/i.test(n));
   $("taskbar-problems").hidden = !problems.length;

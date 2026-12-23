@@ -5,7 +5,6 @@ use windows::Media::Control::{
 };
 use windows::Win32::Foundation::{ERROR_SUCCESS, FILETIME};
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
-use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::System::Performance::*;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -36,7 +35,8 @@ pub fn battery() -> Option<Battery> {
         .then_some(Battery { percent: s.BatteryLifePercent, charging: s.BatteryFlag != 255 && s.BatteryFlag & 8 != 0 })
 }
 
-/// Bytes received and sent by the real network adapters that are connected.
+/// Bytes received and sent by the real network adapters, connected or not: one that reconnects
+/// must not add everything it ever sent at once.
 pub fn network_bytes() -> Option<[u64; 2]> {
     const HARDWARE: u8 = 1;
     const FILTER: u8 = 2;
@@ -49,7 +49,7 @@ pub fn network_bytes() -> Option<[u64; 2]> {
         let mut sum = [0u64; 2];
         for r in rows {
             let kind = r.InterfaceAndOperStatusFlags._bitfield;
-            if kind & HARDWARE != 0 && kind & FILTER == 0 && r.OperStatus == IfOperStatusUp {
+            if kind & HARDWARE != 0 && kind & FILTER == 0 {
                 sum[0] = sum[0].wrapping_add(r.InOctets);
                 sum[1] = sum[1].wrapping_add(r.OutOctets);
             }

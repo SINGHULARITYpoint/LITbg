@@ -42,6 +42,8 @@ struct Ours {
 
 thread_local! {
     static CLOCKS: RefCell<Vec<Clock>> = const { RefCell::new(Vec::new()) };
+    /// Our texts whose clock went away, to be taken out once the tree is not changing.
+    static LEFT: RefCell<Vec<Ours>> = const { RefCell::new(Vec::new()) };
 }
 
 pub fn found(handle: u64, time: TextBlock) {
@@ -53,17 +55,21 @@ pub fn found(handle: u64, time: TextBlock) {
     });
 }
 
-pub fn gone(handle: u64) {
-    CLOCKS.with(|c| {
-        if let Ok(mut c) = c.try_borrow_mut() {
-            c.retain(|c| c.handle != handle);
-        }
+/// Returns whether something of ours is left behind, for the next `show` to take away.
+pub fn gone(handle: u64) -> bool {
+    let left = CLOCKS.with(|c| {
+        let mut c = c.try_borrow_mut().ok()?;
+        let at = c.iter().position(|c| c.handle == handle)?;
+        c.remove(at).ours
     });
+    let Some(left) = left else { return false };
+    LEFT.with(|l| l.try_borrow_mut().map(|mut l| l.push(left)).is_ok())
 }
 
 /// Shows `text` beside every clock, or takes it away if it is empty. False if there was something
 /// to show and no clock to show it at.
 pub fn show(text: &str) -> bool {
+    LEFT.with(|l| l.try_borrow_mut().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default()).into_iter().for_each(Ours::remove);
     CLOCKS.with(|c| {
         let Ok(mut clocks) = c.try_borrow_mut() else { return false };
         let mut shown = false;

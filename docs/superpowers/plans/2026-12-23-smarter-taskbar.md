@@ -35,11 +35,11 @@
 
 ## Tasks
 
-- [ ] **1. Settings.** `litbg-ipc/src/taskbar.rs`: `TaskbarExtras { hide_when_maximized, match_wallpaper, clock: Vec<String>, city, fahrenheit }`, `check()`. Request `SetTaskbarExtras`, `Status.taskbar_extras`, `taskbar_info`, `weather_place`. Flattened into `TaskbarConfig`. Tests: an old file loads with everything off; unknown clock items are refused; duplicates go.
-- [ ] **2. Colour.** `litbg-engine/src/colour.rs`: `main_colour(pixels, light_text)`, `Ease`. Tests: black and white pictures stay grey, very bright pictures, contrast of at least 4.5 in both themes for every hue, a small vivid part beats a dull background, easing starts and ends exactly.
-- [ ] **3. Hiding.** `litbg-engine/src/autohide.rs`: `Hider` decides, a thread acts. Tests: 300 ms wait, flicker ignored, the user's setting is remembered once and follows a change made in Windows.
-- [ ] **4. Stats.** `crates/litbg-stats`: `Wants`, `Stats`, `Reader`, `lines()`. Tests: network rates, GPU counters added up per engine, text for each item, long song titles.
-- [ ] **5. Weather.** `litbg-engine/src/weather.rs`: addresses, answers, words for weather codes, WinHTTP. Tests on addresses and answers.
-- [ ] **6. Explorer.** Shared block gains the line and a report back; the DLL shows it. Tests on the block's layout.
-- [ ] **7. Engine, CLI, app, installer, docs, version 0.4.0.**
+- [x] **1. Settings.** `litbg-ipc/src/taskbar.rs`: `TaskbarExtras { hide_when_maximized, match_wallpaper, clock: Vec<String>, city, fahrenheit }`, `check()`. Request `SetTaskbarExtras`, `Status.taskbar_extras`, `taskbar_info`, `weather_place`. Flattened into `TaskbarConfig`. Tests: an old file loads with everything off; unknown clock items are refused; duplicates go.
+- [x] **2. Colour.** `litbg-engine/src/colour.rs`: `main_colour(pixels, light_text)`, `Ease`. Tests: black and white pictures stay grey, very bright pictures, contrast of at least 4.5 in both themes for every hue, a small vivid part beats a dull background, easing starts and ends exactly.
+- [x] **3. Hiding.** `litbg-engine/src/autohide.rs`: `Hider` decides, a thread acts. Tests: 300 ms wait, flicker ignored, the user's setting is remembered once and follows a change made in Windows.
+- [x] **4. Stats.** `crates/litbg-stats`: `Wants`, `Stats`, `Reader`, `lines()`. Tests: network rates, GPU counters added up per engine, text for each item, long song titles.
+- [x] **5. Weather.** `litbg-engine/src/weather.rs`: addresses, answers, words for weather codes, WinHTTP. Tests on addresses and answers.
+- [x] **6. Explorer.** Shared block gains the line and a report back; the DLL shows it. Tests on the block's layout.
+- [x] **7. Engine, CLI, app, installer, docs, version 0.4.0.**
 - [ ] **8. Finish.** Full checks, a fresh review of the whole branch, pull request. Then, with the owner's yes, the test on the PC: the clock first, then hiding, colour and memory.

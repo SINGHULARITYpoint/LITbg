@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Instant;
 
@@ -27,6 +27,12 @@ use crate::surface::{self, Surface};
 
 /// Workers that may run at once. Pressing Next quickly must not open ten decoders.
 const MAX_WORKERS: usize = 2;
+
+/// Numbers the looks at wallpapers, also across rebuilds, so that no two are mistaken for one.
+fn next_look() -> u64 {
+    static LOOKS: AtomicU64 = AtomicU64::new(1);
+    LOOKS.fetch_add(1, Ordering::Relaxed)
+}
 
 enum Source {
     Video(Decoder),
@@ -91,7 +97,6 @@ pub struct Engine {
     covered: Vec<String>,
     /// Whether somebody wants to know the colours of the wallpapers.
     pub tasting: bool,
-    looks: u64,
 }
 
 fn open_source(manager: &IMFDXGIDeviceManager, ctx: &ID3D11DeviceContext, path: &Path, still: Option<(u32, u32)>) -> Result<Source> {
@@ -286,8 +291,7 @@ impl Engine {
         let g = self.groups.iter_mut().find(|g| !g.broken && g.path == path && g.surfaces.iter().any(|s| s.monitor.device == device))?;
         let video = matches!(g.source, Source::Video(_));
         if let (None, Source::Still(_, pixels)) = (&g.taste, &g.source) {
-            self.looks += 1;
-            g.taste = Some((self.looks, pixels.clone()));
+            g.taste = Some((next_look(), pixels.clone()));
         }
         g.taste.as_ref().map(|(look, pixels)| Taste { look: *look, pixels, video })
     }
@@ -336,13 +340,12 @@ impl Engine {
                 decoder.reset_clock();
                 g.was_idle = false;
             }
-            let (tasting, looks) = (self.tasting, &mut self.looks);
+            let tasting = self.tasting;
             let shown = decoder.poll().and_then(|sample| match sample {
                 Some(sample) => {
                     if tasting && g.taste.is_none() {
-                        *looks += 1;
                         // Without an answer the taskbar keeps its colour; the video goes on either way.
-                        g.taste = Some((*looks, surface::shrink(&g.gpu, &sample, decoder).unwrap_or_default()));
+                        g.taste = Some((next_look(), surface::shrink(&g.gpu, &sample, decoder).unwrap_or_default()));
                     }
                     g.surfaces.iter_mut().filter(|s| !s.covered).try_for_each(|s| s.present(&g.gpu, &sample))
                 }

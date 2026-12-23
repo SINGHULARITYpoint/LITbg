@@ -84,11 +84,12 @@ fn watch_weather(city: String, fahrenheit: bool, stop: Receiver<()>, out: Arc<Mu
     let mut now = Weather::default();
     let mut place = None;
     let mut due = Instant::now();
+    let mut failures = 0;
     loop {
         if Instant::now() >= due && !nobody_looks() {
             let found = match &place {
                 Some(p) => Ok(Some(p)),
-                None => weather::get(weather::place_request(&city)).and_then(|a| weather::parse_place(&a)).map(|p| {
+                None => weather::get(weather::place_request(&city)).and_then(|a| weather::parse_place(&a, &city)).map(|p| {
                     place = p;
                     place.as_ref()
                 }),
@@ -105,7 +106,8 @@ fn watch_weather(city: String, fahrenheit: bool, stop: Receiver<()>, out: Arc<Mu
                 }
                 Err(e) => Err(e),
             };
-            due = Instant::now() + if result.is_ok() { weather::EVERY } else { weather::RETRY };
+            failures = if result.is_ok() { 0 } else { failures + 1 };
+            due = Instant::now() + weather::wait_after(failures);
             now.problem = result.as_ref().err().map(|e| format!("weather: {e}"));
             if let Ok(text) = result {
                 now.text = Some((text, Instant::now()));
