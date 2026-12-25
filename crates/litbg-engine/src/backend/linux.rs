@@ -38,7 +38,7 @@ use super::{Backend, Failure, Pause, Sight};
 use crate::shared::MonitorInfo;
 use gpu::{Gpu, Painter, Place, Vulkan};
 use page::Page;
-use sight::Compositor;
+use sight::{Compositor, Rival};
 use wayland::{Screen, Wayland};
 
 #[link(name = "gstwayland-1.0")]
@@ -254,6 +254,11 @@ pub struct Linux {
     leaving: Vec<(Player, Instant)>,
     /// Files that did not play the best way, and the way to play them instead.
     lesser: HashMap<PathBuf, How>,
+    /// Wallpapers of other programs that ours went over already. That happens once for each, so two
+    /// programs that both want to be on top don't take turns for ever.
+    beaten: Vec<String>,
+    /// Screens that need a new surface, because only a new one goes on top of the others.
+    buried: Vec<String>,
     last_report: Instant,
     retry_at: Option<Instant>,
 }
@@ -632,6 +637,8 @@ impl Linux {
             players: Vec::new(),
             leaving: Vec::new(),
             lesser: HashMap::new(),
+            beaten: Vec::new(),
+            buried: Vec::new(),
             last_report: Instant::now(),
             retry_at: None,
         }
@@ -684,7 +691,8 @@ impl Linux {
         let mut positions: Vec<(PathBuf, gst::ClockTime)> = Vec::new();
         for p in std::mem::take(&mut self.players) {
             let fits = p.how == self.how(&p.path) && wanted.iter().any(|(path, devices)| *path == p.path && *devices == p.devices);
-            if fits && !p.closed() && !p.outdated() {
+            let buried = p.devices.iter().any(|d| self.buried.contains(d));
+            if fits && !buried && !p.closed() && !p.outdated() {
                 self.players.push(p);
                 continue;
             }
@@ -699,6 +707,7 @@ impl Linux {
                 self.clear_away(screens);
             }
         }
+        self.buried.clear();
         for (path, devices) in wanted {
             if self.players.iter().any(|p| p.path == path && p.devices == devices) {
                 continue;
@@ -772,7 +781,19 @@ impl Backend for Linux {
         self.problem.as_ref().map(|p| format!("{p}. Wallpapers are stored, but nothing can be drawn"))
     }
     fn look(&mut self, count_maximized: bool) -> Sight {
-        self.compositor.look(count_maximized).unwrap_or_default()
+        let Some((sight, rivals)) = self.compositor.look(count_maximized) else { return Sight::default() };
+        // Forgotten once they are gone, because a later surface may get the same address.
+        self.beaten.retain(|b| rivals.iter().any(|r| r.address == *b));
+        for Rival { device, address, .. } in rivals.into_iter().filter(|r| r.on_top) {
+            if self.beaten.contains(&address) {
+                continue;
+            }
+            eprintln!("{device}: another program's wallpaper is on top, so ours goes over it");
+            self.beaten.push(address);
+            self.buried.push(device);
+            self.retry_at.get_or_insert_with(Instant::now);
+        }
+        sight
     }
     fn monitors(&self) -> Vec<MonitorInfo> {
         self.desk.as_ref().map(|d| d.wl.monitors()).unwrap_or_default()

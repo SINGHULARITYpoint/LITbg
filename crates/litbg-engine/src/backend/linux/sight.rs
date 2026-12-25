@@ -10,10 +10,20 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use super::wayland::NAMESPACE;
 use crate::backend::Sight;
 
 /// A compositor that does not answer in this time must not hold up playback.
 const PATIENCE: Duration = Duration::from_millis(250);
+
+/// Another program's wallpaper on a screen that also has ours.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rival {
+    pub device: String,
+    /// The compositor's name for that wallpaper's surface.
+    pub address: String,
+    pub on_top: bool,
+}
 
 pub enum Compositor {
     Hyprland(PathBuf),
@@ -36,8 +46,9 @@ impl Compositor {
         }
     }
 
-    /// `None` when the compositor cannot say, or did not answer.
-    pub fn look(&self, count_maximized: bool) -> Option<Sight> {
+    /// `None` when the compositor cannot say, or did not answer. Sway does not tell the order of
+    /// wallpapers, so there the second list is always empty.
+    pub fn look(&self, count_maximized: bool) -> Option<(Sight, Vec<Rival>)> {
         match self {
             Self::Hyprland(socket) => {
                 let ask = |what: &str| hyprland(socket, what);
@@ -47,9 +58,9 @@ impl Compositor {
                 let clients = if some && !count_maximized { ask("j/clients")? } else { Value::Null };
                 let locked = ask("j/locked").is_some_and(|l| l["locked"] == true);
                 let layers = ask("j/layers").unwrap_or_default();
-                Some(from_hyprland(&monitors, &workspaces, &clients, &layers, locked, count_maximized))
+                Some((from_hyprland(&monitors, &workspaces, &clients, &layers, locked, count_maximized), rivals(&layers)))
             }
-            Self::Sway(socket) => Some(from_sway(&sway(socket, 3)?, &sway(socket, 4)?)),
+            Self::Sway(socket) => Some((from_sway(&sway(socket, 3)?, &sway(socket, 4)?), Vec::new())),
             Self::Unknown => None,
         }
     }
@@ -110,6 +121,22 @@ fn from_hyprland(monitors: &Value, workspaces: &Value, clients: &Value, layers: 
     sight
 }
 
+/// The other surfaces as large as our wallpaper on Hyprland's lowest level. Surfaces there are
+/// listed from the bottom up, and a new one goes on top of the others.
+fn rivals(layers: &Value) -> Vec<Rival> {
+    let mut found = Vec::new();
+    for (device, screen) in layers.as_object().into_iter().flatten() {
+        let Some(level) = screen["levels"]["0"].as_array() else { continue };
+        let Some(ours) = level.iter().rposition(|l| l["namespace"] == NAMESPACE) else { continue };
+        // Something smaller is a widget, which may stay.
+        let same_place = |l: &Value| ["x", "y", "w", "h"].iter().all(|k| l[k] == level[ours][k]);
+        for (i, l) in level.iter().enumerate().filter(|(_, l)| l["namespace"] != NAMESPACE && same_place(l)) {
+            found.push(Rival { device: device.clone(), address: l["address"].as_str().unwrap_or_default().into(), on_top: i > ours });
+        }
+    }
+    found
+}
+
 fn from_sway(outputs: &Value, tree: &Value) -> Sight {
     fn filled(node: &Value) -> bool {
         // Workspaces themselves always say 1 here.
@@ -158,6 +185,19 @@ mod tests {
         assert_eq!(from_hyprland(&monitors, &spaces, &clients, &bar, true, true), sight(&[], &["A", "B", "C"]));
         let saver = json!({"A": {"levels": {"3": [{"namespace": "org.omarchy.screensaver"}]}}});
         assert_eq!(from_hyprland(&monitors, &json!([]), &clients, &saver, false, true), sight(&["A"], &["C"]));
+    }
+
+    #[test]
+    fn wallpapers_over_ours() {
+        let layer = |name: &str, address: &str, h: u32| json!({"namespace": name, "address": address, "x": 0, "y": 0, "w": 100, "h": h});
+        let on = |level: Value| rivals(&json!({"A": {"levels": {"0": level, "2": [layer("bar", "0x9", 50)]}}}));
+        let (ours, other, widget) = (layer(NAMESPACE, "0x1", 50), layer("other", "0x2", 50), layer("widget", "0x3", 10));
+        let rival = |on_top| Rival { device: "A".into(), address: "0x2".into(), on_top };
+        assert_eq!(on(json!([ours, other])), [rival(true)]);
+        assert_eq!(on(json!([other, ours])), [rival(false)]);
+        assert_eq!(on(json!([ours, other, ours])), [rival(false)]);
+        assert_eq!(on(json!([ours, widget])), []);
+        assert_eq!(on(json!([other])), []);
     }
 
     #[test]
