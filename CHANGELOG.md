@@ -16,6 +16,7 @@ All notable changes to LITbg. Versions follow [Semantic Versioning](https://semv
 - The app hides the settings that only exist on Windows (taskbar, hotkeys, Lively import) on other systems.
 
 ### Fixed
+- Linux (Hyprland): the live wallpaper comes back on top when the desktop's own wallpaper program starts later or restarts, for example with `omarchy restart shell` or at sign-in.
 - Linux: the old wallpaper no longer flashes up when a new one takes over, clicks go through to the desktop underneath, and the engine ends when the desktop session does.
 - The app looked for the library in the wrong folder on Linux when the engine was not running.
 

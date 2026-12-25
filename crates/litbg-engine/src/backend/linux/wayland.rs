@@ -14,6 +14,8 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{self
 use crate::shared::MonitorInfo;
 
 const OUTPUT_VERSION: u32 = 4;
+/// What our wallpaper surfaces are called. `litbg-web` uses the same name.
+pub const NAMESPACE: &str = "litbg";
 
 struct Output {
     /// The compositor's number for it, which it names when the screen goes away.
@@ -230,7 +232,7 @@ impl Wayland {
         let surface = self.compositor.create_surface(&qh, ());
         let info = Arc::new(LayerInfo::default());
         let layer =
-            self.layer_shell.get_layer_surface(&surface, Some(&output.proxy), zwlr_layer_shell_v1::Layer::Background, "litbg".into(), &qh, Arc::clone(&info));
+            self.layer_shell.get_layer_surface(&surface, Some(&output.proxy), zwlr_layer_shell_v1::Layer::Background, NAMESPACE.into(), &qh, Arc::clone(&info));
         layer.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
