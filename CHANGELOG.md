@@ -4,6 +4,21 @@ All notable changes to LITbg. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Added
+- Linux: pictures and GIFs (PNG, JPEG, GIF, WebP, BMP), drawn by the engine itself, and HTML and web-address wallpapers (needs `gtk-layer-shell`).
+- Linux: the wallpaper pauses while a window is maximized or full screen, while the screen is locked or off, and (if you turn that on) on battery. Hyprland and Sway only for the window, lock and screen-off rules; Sway does not say when it is locked. When nobody can see a screen for a while, its decoder and graphics memory are released.
+- Linux: start when you sign in, in the app or with `litbg-engine --autostart on`.
+- Linux: screens can come and go while the engine runs.
+
+### Changed
+- Linux: frames stay on the graphics card from the decoder to the screen when the card has Vulkan video decoding. The same 4K video on two screens went from about 148% of one core to about 1-2%. Anything else still plays through the old path. `LITBG_NO_VULKAN=1` forces that path.
+- `litbg quit` returns when the engine has really ended.
+- The app hides the settings that only exist on Windows (taskbar, hotkeys, Lively import) on other systems.
+
+### Fixed
+- Linux: the old wallpaper no longer flashes up when a new one takes over, clicks go through to the desktop underneath, and the engine ends when the desktop session does.
+- The app looked for the library in the wrong folder on Linux when the engine was not running.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

@@ -7,20 +7,31 @@
 //!   stdout:  `HWND <number>` once the window exists, `READY` once the page has loaded
 //!   stdin:   `hide` | `show` | `quit` (stdin closing also quits, so a crashed engine leaves nothing behind)
 //!
+//! On Linux the program puts its window on the wallpaper layer itself (`linux.rs`), so there is no
+//! `HWND`, and `READY` means that the page is on the screen.
+//!
 //! Usage: litbg-web --src <html file | folder | image | address | .url file>
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::borrow::Cow;
-use std::io::{BufRead, Write};
+use std::io::BufRead;
+#[cfg(not(target_os = "linux"))]
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use litbg_ipc::WebSource;
+#[cfg(not(target_os = "linux"))]
 use tao::event::{Event, WindowEvent};
+#[cfg(not(target_os = "linux"))]
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
+#[cfg(not(target_os = "linux"))]
 use tao::window::WindowBuilder;
 use wry::http::{Request, Response, StatusCode};
 use wry::{WebContext, WebViewBuilder};
+
+#[cfg(target_os = "linux")]
+mod linux;
 
 enum Msg {
     Hide,
@@ -119,19 +130,69 @@ fn serve(root: &Path, picture: Option<&str>, req: &Request<Vec<u8>>) -> Response
 }
 
 fn data_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("LITbg")
-        .join("webview")
+    let var = |name| std::env::var_os(name).map(PathBuf::from);
+    if cfg!(target_os = "linux") {
+        let cache = var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|h| h.join(".cache")));
+        return cache.unwrap_or_else(std::env::temp_dir).join("litbg").join("webview");
+    }
+    var("LOCALAPPDATA").unwrap_or_else(std::env::temp_dir).join("LITbg").join("webview")
+}
+
+/// Passes on what the engine says. Its silence means that it is gone.
+fn listen(say: impl Fn(Msg) -> bool + Send + 'static) {
+    std::thread::spawn(move || {
+        let stdin = std::io::stdin();
+        for line in stdin.lock().lines().map_while(Result::ok) {
+            let m = match line.trim() {
+                "hide" => Msg::Hide,
+                "show" => Msg::Show,
+                "quit" => Msg::Quit,
+                _ => continue,
+            };
+            if !say(m) {
+                return;
+            }
+        }
+        say(Msg::Quit);
+    });
+}
+
+/// A web view that shows `source`, still without a window. `ready` is called when it has loaded.
+fn page<'a>(context: &'a mut WebContext, source: &WebSource, ready: impl Fn() + 'static) -> WebViewBuilder<'a> {
+    // Where wry serves files that a page may load from the folder of the wallpaper.
+    let base = if cfg!(windows) { "http://litbg.localhost" } else { "litbg://localhost" };
+    let builder = WebViewBuilder::new_with_web_context(context)
+        .with_transparent(false)
+        .with_background_color((0, 0, 0, 255))
+        .with_on_page_load_handler(move |event, _| {
+            if matches!(event, wry::PageLoadEvent::Finished) {
+                ready();
+            }
+        });
+    match source {
+        WebSource::Url(u) => builder.with_url(u),
+        WebSource::Page { root, entry } => {
+            let root = root.clone();
+            builder.with_custom_protocol("litbg".into(), move |_id, req| serve(&root, None, &req)).with_url(format!("{base}/{entry}"))
+        }
+        WebSource::Picture { root, file } => {
+            let (root, file) = (root.clone(), file.clone());
+            builder
+                .with_custom_protocol("litbg".into(), move |_id, req| serve(&root, Some(&file), &req))
+                .with_url(format!("{base}/__litbg_picture.html"))
+        }
+    }
 }
 
 fn main() {
     let mut src = None;
+    let mut at = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         if a == "--src" {
             src = args.next();
+        } else if a == "--at" {
+            at = args.next();
         }
     }
     let Some(src) = src else {
@@ -143,23 +204,20 @@ fn main() {
         std::process::exit(2);
     };
 
+    #[cfg(target_os = "linux")]
+    linux::run(&source, at.as_deref());
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = at;
+        run(&source);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn run(source: &WebSource) {
     let event_loop = EventLoopBuilder::<Msg>::with_user_event().build();
     let proxy = event_loop.create_proxy();
-    std::thread::spawn(move || {
-        let stdin = std::io::stdin();
-        for line in stdin.lock().lines().map_while(Result::ok) {
-            let m = match line.trim() {
-                "hide" => Msg::Hide,
-                "show" => Msg::Show,
-                "quit" => Msg::Quit,
-                _ => continue,
-            };
-            if proxy.send_event(m).is_err() {
-                return;
-            }
-        }
-        let _ = proxy.send_event(Msg::Quit); // the engine is gone
-    });
+    listen(move |m| proxy.send_event(m).is_ok());
 
     let builder = WindowBuilder::new()
         .with_title("LITbg web wallpaper")
@@ -176,16 +234,12 @@ fn main() {
     let window = builder.build(&event_loop).expect("window");
 
     let mut context = WebContext::new(Some(data_dir()));
-    let mut builder = WebViewBuilder::new_with_web_context(&mut context)
-        .with_transparent(false)
-        .with_background_color((0, 0, 0, 255))
-        .with_on_page_load_handler(|event, _| {
-            // The engine keeps the old wallpaper on top until now.
-            if matches!(event, wry::PageLoadEvent::Finished) {
-                println!("READY");
-                let _ = std::io::stdout().flush();
-            }
-        });
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut builder = page(&mut context, source, || {
+        // The engine keeps the old wallpaper on top until now.
+        println!("READY");
+        let _ = std::io::stdout().flush();
+    });
     #[cfg(windows)]
     {
         use wry::WebViewBuilderExtWindows;
@@ -195,21 +249,6 @@ fn main() {
              --renderer-process-limit=1 --disable-breakpad",
         );
     }
-    builder = match &source {
-        WebSource::Url(u) => builder.with_url(u),
-        WebSource::Page { root, entry } => {
-            let root = root.clone();
-            builder
-                .with_custom_protocol("litbg".into(), move |_id, req| serve(&root, None, &req))
-                .with_url(format!("http://litbg.localhost/{entry}"))
-        }
-        WebSource::Picture { root, file } => {
-            let (root, file) = (root.clone(), file.clone());
-            builder
-                .with_custom_protocol("litbg".into(), move |_id, req| serve(&root, Some(&file), &req))
-                .with_url("http://litbg.localhost/__litbg_picture.html")
-        }
-    };
     let webview = match builder.build(&window) {
         Ok(w) => w,
         Err(e) => {

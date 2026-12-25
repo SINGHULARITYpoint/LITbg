@@ -161,6 +161,15 @@ fn run(args: Vec<String>) -> Result<(), String> {
     if !resp.ok {
         return Err(resp.error.unwrap_or_else(|| "failed".into()));
     }
+    if matches!(req, Request::Quit) {
+        // Wait until it is really gone, so that `litbg quit && litbg start` works.
+        for _ in 0..50 {
+            if !litbg_ipc::is_running() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
     if matches!(req, Request::Status) {
         print_status(&resp);
     } else {

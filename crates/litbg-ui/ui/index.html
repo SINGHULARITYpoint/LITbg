@@ -121,7 +121,7 @@
     </div>
 
     <div data-page="settings" hidden>
-    <section aria-labelledby="h-hotkeys">
+    <section aria-labelledby="h-hotkeys" id="hotkeys-section">
       <div class="section-head"><h2 id="h-hotkeys">Hotkeys</h2></div>
       <div id="hotkeys" class="rows"></div>
       <p id="hotkey-note" class="warning" role="status" hidden></p>
@@ -134,7 +134,7 @@
         <div class="row" id="taskbar-row" hidden><span class="row-text">Translucent taskbar<small id="taskbar-note">Makes the Windows taskbar see-through, without a separate program.</small></span><span class="field"><select id="taskbar-mode"><option value="off">Off</option><option value="clear">Clear</option><option value="acrylic">Acrylic</option><option value="solid">Solid</option></select></span></div>
         <div class="row" id="taskbar-max-row" hidden><span class="row-text">Taskbar when a window is maximized<small>A different look while an app fills the screen.</small></span><span class="field"><select id="taskbar-max"><option value="same">Same</option><option value="off">Normal</option><option value="clear">Clear</option><option value="acrylic">Acrylic</option><option value="solid">Solid</option></select></span></div>
         <label class="row" id="taskbar-line-row" hidden><span class="row-text">Hide the taskbar's top line</span><input type="checkbox" id="taskbar-line" role="switch"></label>
-        <label class="row"><span class="row-text">Start with Windows<small>Starts the wallpaper engine when you sign in.</small></span><input type="checkbox" id="autostart" role="switch"></label>
+        <label class="row"><span class="row-text">Start when you sign in<small>Starts the wallpaper engine when you sign in.</small></span><input type="checkbox" id="autostart" role="switch"></label>
         <label class="row"><span class="row-text">Free video memory after pausing<small>The engine drops to about 2 MB after this long.</small></span><span class="field"><input type="number" id="release" min="5" max="3600" step="5"><span class="num">sec</span></span></label>
       </div>
       <div class="foot">

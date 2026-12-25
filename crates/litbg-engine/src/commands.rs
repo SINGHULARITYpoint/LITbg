@@ -226,10 +226,6 @@ pub fn handle(req: Request, ctx: &mut Ctx) -> (Response, Change) {
                     Change::Nothing,
                 );
             }
-            #[cfg(not(windows))]
-            if litbg_ipc::kind_of(&path) != Some(litbg_ipc::Kind::Video) {
-                return (Response::err("web pages and pictures can only be shown on Windows so far; use a video here"), Change::Nothing);
-            }
             let devices = match resolve(ctx.monitors, &monitor) {
                 Ok(d) => d,
                 Err(e) => return (Response::err(e), Change::Nothing),

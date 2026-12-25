@@ -10,6 +10,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+pub mod autostart;
 mod auto;
 mod kind;
 mod library;

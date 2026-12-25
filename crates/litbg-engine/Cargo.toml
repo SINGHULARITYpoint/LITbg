@@ -1,6 +1,6 @@
 [package]
 name = "litbg-engine"
-description = "Low-RAM GPU video wallpaper engine for Windows"
+description = "Low-RAM GPU video wallpaper engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -56,3 +56,6 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 wayland-protocols = { version = "0.32", features = ["client"] }
 gstreamer = "0.24"
 gstreamer-video = "0.24"
+ash = { version = "0.38", default-features = false, features = ["std"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }
+gstreamer-app = "0.24"

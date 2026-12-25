@@ -39,7 +39,7 @@
 > LITbg is **pre-alpha**. Video wallpapers work well on the author's machine (RTX 4070 laptop, two screens, Windows 11).
 > The installer isn't code-signed yet. HTML, picture and web-address wallpapers work but are new (see [Web wallpapers](#web-wallpapers-html-pictures-web-addresses)).
 >
-> **Windows first.** 1.0 will not ship until Windows, Linux and macOS all work. Today the code builds on all three in CI. Windows is the finished engine. Linux draws wallpapers on Sway-style (`wlr-layer-shell`) desktops, tested only in a virtual desktop so far. The macOS engine starts and takes commands but draws nothing yet. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
+> **Windows first.** 1.0 will not ship until Windows, Linux and macOS all work. Today the code builds on all three in CI. Windows is the finished engine. Linux draws wallpapers on `wlr-layer-shell` desktops (Hyprland, Sway, KDE); so far it was tried by hand on one Hyprland computer with an NVIDIA card. The macOS engine starts and takes commands but draws nothing yet. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ## Why
 
@@ -76,7 +76,7 @@ heavy out of the way:
 
 ## Install
 
-LITbg currently needs Windows 10 or 11 (Linux and macOS are planned, see [docs/PLATFORMS.md](docs/PLATFORMS.md)) with a GPU that decodes your video's codec (any recent NVIDIA, AMD or Intel GPU for H.264 and HEVC).
+The packaged version needs Windows 10 or 11 (for Linux, [build it yourself](#linux); macOS is planned, see [docs/PLATFORMS.md](docs/PLATFORMS.md)) with a GPU that decodes your video's codec (any recent NVIDIA, AMD or Intel GPU for H.264 and HEVC).
 The control panel uses WebView2, which ships with Windows 11.
 
 **Installer:** download `LITbg-<version>-windows-x64-setup.exe` from the [latest release](https://github.com/SINGHULARITYpoint/LITbg/releases/latest) and run it. It installs just for you (no administrator rights), adds a Start menu entry, can add the `litbg` command to your PATH, and uninstalls cleanly from Windows Settings. Each release also lists a SHA-256 checksum, and there is a plain zip if you prefer. Windows may show a "Windows protected your PC" warning because the installer isn't code-signed yet; choose *More info*, then *Run anyway*, after checking the checksum.
@@ -98,6 +98,19 @@ That gives you four programs in `target\release`:
 | `litbg-app.exe` (4.5 MB) | The Tauri control panel. Starts the engine for you. | about 80 MB while open, 0 MB when closed |
 | `litbg-web.exe` (0.6 MB) | Draws HTML, GIF, WebP and web-address wallpapers. The engine starts it only while one is on screen. | about 50 MB per screen (a web view), 0 MB when none is showing |
 | `litbg.exe` (0.3 MB) | The command line, for scripts and hotkeys. | runs and exits |
+
+### Linux
+
+You need a Wayland desktop with `wlr-layer-shell` (Hyprland, Sway, KDE; not GNOME). On Arch and Omarchy:
+
+```bash
+sudo pacman -S --needed gst-plugins-base gst-plugins-good gst-plugins-bad webkit2gtk-4.1 gtk-layer-shell
+git clone https://github.com/SINGHULARITYpoint/LITbg && cd LITbg
+cargo build --release
+./target/release/litbg-app
+```
+
+`gtk-layer-shell` is only for HTML and web-address wallpapers. For the package names on Ubuntu see [ci.yml](.github/workflows/ci.yml). Keep the four programs in one folder. Settings live in `~/.config/litbg`.
 
 Coming from Lively? Click **Import from Lively** in the app, or run `litbg import-lively`. It copies the video wallpapers
 from your current Lively layout into LITbg's library. Lively stays installed and untouched.
@@ -146,7 +159,7 @@ On Linux, bind `litbg next` and the others to keys in your desktop's settings.
 ## Web wallpapers (HTML, pictures, web addresses)
 
 LITbg also shows **HTML wallpapers** (an `.html` file, or a folder with `index.html` and its scripts and images), **pictures and GIFs**, and **web addresses**.
-JPEG, PNG and BMP pictures are drawn once by the engine itself. Everything else here runs in Microsoft Edge WebView2 inside a separate helper, `litbg-web.exe`, so the video engine keeps its small footprint.
+JPEG, PNG and BMP pictures are drawn once by the engine itself (on Linux also GIF and WebP; web pages there use WebKitGTK). Everything else here runs in Microsoft Edge WebView2 inside a separate helper, `litbg-web.exe`, so the video engine keeps its small footprint.
 
 - **Memory:** a web view costs far more than video. Measured here: about 100 MB for two screens (about 50 MB per screen) on top of the engine. It exists only while one of these wallpapers is on screen, and goes away after the "release after" delay when the screens are covered or paused. Video wallpapers are unaffected.
 - **Sound is muted**, and pages can't see your files outside their own folder.

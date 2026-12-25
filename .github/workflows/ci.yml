@@ -83,6 +83,7 @@ jobs:
             target/release/litbg
             target/release/litbg.exe
             target/release/litbg-engine
+            target/release/litbg-web
             target/release/litbg-engine.exe
             target/release/litbg-app
             target/release/litbg-app.exe
