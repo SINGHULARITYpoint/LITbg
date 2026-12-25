@@ -49,6 +49,9 @@ function renderStatus() {
   $("maximized").checked = s.pause_on_maximized;
   $("battery").checked = s.pause_on_battery;
   const tbOk = s.taskbar !== "Windows only";
+  // These three only exist on Windows.
+  $("import").hidden = !tbOk;
+  $("hotkeys-section").hidden = !tbOk;
   $("taskbar-row").hidden = !tbOk;
   $("taskbar-line-row").hidden = !tbOk;
   $("taskbar-max-row").hidden = !tbOk;
@@ -243,7 +246,7 @@ $("taskbar-line").onchange = (e) => run("set_taskbar", { hideLine: e.target.chec
 $("battery").onchange = (e) => run("set_settings", { pauseOnBattery: e.target.checked }, "Saved");
 $("release").onchange = (e) => run("set_settings", { releaseAfterSecs: Number(e.target.value) }, "Saved");
 $("autostart").onchange = (e) =>
-  run("set_autostart", { enable: e.target.checked }, e.target.checked ? "LITbg will start with Windows" : "LITbg won't start with Windows");
+  run("set_autostart", { enable: e.target.checked }, e.target.checked ? "LITbg will start when you sign in" : "LITbg won't start when you sign in");
 
 $("quit").onclick = async () => {
   await run("quit_engine", {}, "Wallpaper engine stopped. Your normal wallpaper is back.");

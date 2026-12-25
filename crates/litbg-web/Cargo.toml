@@ -8,5 +8,13 @@ repository.workspace = true
 
 [dependencies]
 litbg-ipc = { path = "../litbg-ipc" }
-tao = "0.38"
 wry = "0.58"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tao = "0.38"
+
+# The versions `wry` uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+webkit2gtk = "3.1"
+libc = "0.2"

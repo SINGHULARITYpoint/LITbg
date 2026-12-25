@@ -27,14 +27,13 @@ fn sibling(name: &str) -> PathBuf {
 }
 
 fn default_library() -> PathBuf {
+    // The same places as `default_path` in the engine's config.rs.
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
     } else if cfg!(target_os = "macos") {
         std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
     } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        return litbg_ipc::autostart::config_dir().join("litbg").join("library");
     };
     base.unwrap_or_default().join("LITbg").join("library")
 }
@@ -277,16 +276,26 @@ fn autostart() -> bool {
     {
         windows_registry::CURRENT_USER.open(RUN_KEY).and_then(|k| k.get_string("LITbg")).is_ok()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        litbg_ipc::autostart::file().exists()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         false
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+fn set_autostart(enable: bool) -> Result<(), String> {
+    litbg_ipc::autostart::set(enable.then(|| sibling(litbg_ipc::ENGINE_EXE)).as_deref())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 #[tauri::command(async)]
 fn set_autostart(_enable: bool) -> Result<(), String> {
-    Err("Start with the system is only available on Windows so far".into())
+    Err("Starting when you sign in does not work on this system yet".into())
 }
 
 // Commands run off the UI thread so pipe calls never freeze the window.

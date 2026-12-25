@@ -31,6 +31,8 @@ struct Args {
     video: Option<PathBuf>,
     config: Option<PathBuf>,
     list: bool,
+    no_pause: bool,
+    autostart: Option<String>,
     duration: Option<Duration>,
 }
 
@@ -41,13 +43,12 @@ fn parse_args() -> Args {
         match arg.as_str() {
             "--video" => a.video = it.next().map(PathBuf::from),
             "--config" => a.config = it.next().map(PathBuf::from),
+            "--no-pause" => a.no_pause = true,
             "--list" => a.list = true,
             "--duration" => a.duration = it.next().and_then(|s| s.parse().ok()).map(Duration::from_secs),
             // Windows-only switches are accepted and ignored so one command line works everywhere.
-            "--no-pause" | "--no-trim" | "--no-tray" | "--import-lively" => {}
-            "--autostart" => {
-                it.next();
-            }
+            "--no-trim" | "--no-tray" | "--import-lively" => {}
+            "--autostart" => a.autostart = it.next(),
             other => eprintln!("ignoring unknown argument {other}"),
         }
     }
@@ -75,6 +76,28 @@ pub(crate) fn memory_mb_ws() -> (f64, f64) {
     }
 }
 
+
+#[cfg(target_os = "linux")]
+fn set_autostart(wish: &str) -> Result<(), String> {
+    match wish {
+        "on" => litbg_ipc::autostart::set(Some(&std::env::current_exe().map_err(|e| e.to_string())?)),
+        "off" => litbg_ipc::autostart::set(None),
+        _ => Err("use --autostart on or --autostart off".into()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn set_autostart(_wish: &str) -> Result<(), String> {
+    Err("starting at sign-in does not work on this system yet".into())
+}
+
+/// Whether the computer itself runs on its battery (a mouse has one too, but its scope is "Device").
+fn on_battery() -> bool {
+    let read = |dir: &std::path::Path, name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default().trim().to_string();
+    std::fs::read_dir("/sys/class/power_supply").into_iter().flatten().flatten().map(|e| e.path()).any(|p| {
+        read(&p, "type") == "Battery" && read(&p, "scope") != "Device" && read(&p, "status") == "Discharging"
+    })
+}
 
 fn serve(stream: UnixStream, tx: &Sender<Incoming>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
@@ -125,7 +148,23 @@ fn spawn_server(listener: UnixListener, tx: Sender<Incoming>) {
 }
 
 pub fn main() {
+    // Every thread would otherwise keep a memory pool of its own, and players come with a dozen.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: called before any other thread exists.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
     let args = parse_args();
+    if let Some(wish) = &args.autostart {
+        match set_autostart(wish) {
+            Ok(()) => println!("start at sign-in: {wish}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let cfg_path = args.config.clone().unwrap_or_else(config::default_path);
     let cfg = Config::load(&cfg_path).unwrap_or_default();
     let video = args.video.as_ref().and_then(|v| std::fs::canonicalize(v).ok());
@@ -187,14 +226,22 @@ fn run(
     let mut rule_pause = false;
     let mut problem: Option<String> = None;
     let mut replan_at = Instant::now();
+    let mut sight = backend::Sight::default();
+    let mut battery = false;
+    let mut look_at = Instant::now();
     while !QUIT.load(Ordering::SeqCst) {
         if args.duration.is_some_and(|d| start.elapsed() >= d) {
             break;
         }
+        if !args.no_pause && Instant::now() >= look_at {
+            look_at = Instant::now() + Duration::from_millis(500);
+            sight = backend.look(cfg.pause_on_maximized);
+            battery = cfg.pause_on_battery && on_battery();
+        }
         // Nobody wants a playlist to move on while playback is paused, so it waits.
-        let hidden: Vec<String> = match USER_PAUSED.load(Ordering::SeqCst) || rule_pause {
+        let hidden: Vec<String> = match USER_PAUSED.load(Ordering::SeqCst) || rule_pause || battery {
             true => monitors.iter().map(|m| m.device.clone()).collect(),
-            false => Vec::new(),
+            false => sight.covered.iter().chain(&sight.unseen).cloned().collect(),
         };
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(inc) => {
@@ -210,7 +257,7 @@ fn run(
                     monitors,
                     visible: backend.visible_devices(),
                     idle,
-                    web_ram_mb: 0.0,
+                    web_ram_mb: backend.web_memory_mb(),
                     taskbar_note: "Windows only".into(),
                     director: &mut director,
                     senses: &senses,
@@ -242,6 +289,12 @@ fn run(
         let mut failures = Vec::new();
         if Instant::now() >= replan_at {
             replan_at = Instant::now() + Duration::from_millis(250);
+            let now = backend.monitors();
+            if now != *monitors {
+                let names: Vec<&str> = now.iter().map(|m| m.device.as_str()).collect();
+                eprintln!("screens: {}", if names.is_empty() { "none".into() } else { names.join(", ") });
+                *monitors = now;
+            }
             senses.update(&cfg);
             let out = director.tick(&cfg, &senses.input(monitors, &hidden));
             rule_pause = out.pause;
@@ -254,8 +307,8 @@ fn run(
                 failures.extend(backend.apply(&plan));
             }
         }
-        let paused = USER_PAUSED.load(Ordering::SeqCst) || rule_pause;
-        failures.extend(backend.tick(paused));
+        let paused = USER_PAUSED.load(Ordering::SeqCst) || rule_pause || battery;
+        failures.extend(backend.tick(&backend::Pause { all: paused, sight: sight.clone(), release_after: Duration::from_secs(cfg.release_after_secs) }));
         for f in failures {
             eprintln!("playback error: {}", f.message);
             if let Some(path) = &f.path {

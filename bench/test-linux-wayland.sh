@@ -57,6 +57,12 @@ colour() { # what a small square in the middle of the screen shows: red, blue or
 }
 "$BIN/litbg" setwp --file "$WORK/red.mp4" >/dev/null; sleep 2
 [ "$(colour)" = red ] || { echo "FAIL: expected red, got $(colour)"; exit 1; }
+ffmpeg -loglevel error -y -f lavfi -i "color=0x0000ff:size=640x400" -frames:v 1 "$WORK/still.png"
+"$BIN/litbg" setwp --file "$WORK/still.png" >/dev/null; sleep 1.5
+[ "$(colour)" = blue ] || { echo "FAIL: expected the blue picture, got $(colour)"; cat "$WORK/engine.log"; exit 1; }
+"$BIN/litbg" setwp --file "$WORK/red.mp4" >/dev/null; sleep 1.5
+[ "$(colour)" = red ] || { echo "FAIL: expected red after the picture, got $(colour)"; exit 1; }
+echo "ok: pictures work"
 "$BIN/litbg" playlist new Two "$WORK/red.mp4" "$WORK/blue.mp4" --every 10s >/dev/null
 "$BIN/litbg" playlist play Two >/dev/null
 "$BIN/litbg" status | grep -q "(playlist Two)"

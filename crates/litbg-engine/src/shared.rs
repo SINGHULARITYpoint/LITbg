@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::config::Config;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorInfo {
     /// The platform's stable name for the screen: `\\.\DISPLAY2` on Windows, `DP-1` on Linux.
     pub device: String,
@@ -28,8 +28,8 @@ pub fn plan(cfg: &Config, override_video: Option<&PathBuf>, monitors: &[MonitorI
 /// Whether this system can show `path`, and it is there. Web addresses are taken on trust.
 pub fn usable(path: &Path) -> bool {
     match litbg_ipc::kind_of(path) {
-        Some(litbg_ipc::Kind::Video) => path.exists(),
-        Some(_) => cfg!(windows) && (litbg_ipc::is_url(&path.to_string_lossy()) || path.exists()),
+        Some(litbg_ipc::Kind::Web) => litbg_ipc::is_url(&path.to_string_lossy()) || path.exists(),
+        Some(_) => path.exists(),
         None => false,
     }
 }
