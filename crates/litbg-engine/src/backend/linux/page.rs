@@ -111,10 +111,13 @@ mod tests {
 
     #[test]
     fn counts_the_memory_of_a_program_once() {
-        let me = std::process::id();
-        let once = memory_mb(&[me]);
+        // Another program, because the other tests change how much memory this one uses.
+        let mut other = Command::new("sleep").arg("30").spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let (once, twice) = (memory_mb(&[other.id()]), memory_mb(&[other.id(), other.id()]));
+        let _ = (other.kill(), other.wait());
         assert!(once > 0.0);
-        assert!(memory_mb(&[me, me]) < once * 1.5);
+        assert_eq!(once, twice);
         assert_eq!(memory_mb(&[]), 0.0);
     }
 }
